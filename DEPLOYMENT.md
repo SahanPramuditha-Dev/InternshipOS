@@ -26,13 +26,15 @@ Browser tests start their own Auth, Firestore, and Functions emulators. Avoid ru
 
 ## Frontend hosting
 
-Recommended static hosting is Cloudflare Pages:
+Recommended static hosting is Cloudflare Workers Builds with Workers Static Assets:
 
+- Connect the GitHub repository to a Worker. Keep the Worker name synchronized with the `name` in [wrangler.jsonc](./wrangler.jsonc).
 - Build command: `npm run build`
-- Output directory: `dist`
-- Set the required `VITE_FIREBASE_*` client values for the target Firebase project.
-- Set `VITE_FIREBASE_APPCHECK_SITE_KEY` to the score-based reCAPTCHA Enterprise site key registered for the production web app. It is a public client key; never put a secret key in Vite variables.
-- Configure SPA fallback to `index.html`.
+- Deploy command: `npx wrangler deploy`
+- The Wrangler config serves `dist/` and falls back to `index.html` for SPA routes.
+- Set the production `VITE_FIREBASE_*` client values and `VITE_FIREBASE_APPCHECK_SITE_KEY` in Workers Builds variables. These are public client values; never put service-account credentials, reCAPTCHA secrets, or other private keys in Vite variables.
+- `.nvmrc` selects Node.js 24 for the build.
+- Enable `workers.dev` for a public preview, or add a custom domain after the production-readiness checks.
 - Configure CSP and other response headers after reviewing the inline theme bootstrap in `index.html`; avoid broadly weakening policy for convenience.
 
 Firebase Hosting is an alternative, but hosting configuration is not currently present in `firebase.json`.
