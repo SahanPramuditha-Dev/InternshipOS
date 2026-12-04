@@ -1,0 +1,1316 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAuthenticatedOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function validDateOnly(value) {
+      return value is string
+        && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function hasInternship(userId, internshipId) {
+      return isOwner(userId)
+        && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId));
+    }
+
+    function validDailyLog(businessDate) {
+      return request.resource.data.keys().hasOnly([
+          'businessDate', 'timezone', 'priorities', 'accomplishments', 'learning',
+          'challenges', 'solutions', 'reflection', 'tomorrowFocus', 'status',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt', 'deletedAt'
+        ])
+        && request.resource.data.businessDate == businessDate
+        && validDateOnly(businessDate)
+        && request.resource.data.timezone is string
+        && request.resource.data.timezone.size() <= 100
+        && request.resource.data.priorities is string
+        && request.resource.data.priorities.size() <= 3000
+        && request.resource.data.accomplishments is string
+        && request.resource.data.accomplishments.size() <= 5000
+        && request.resource.data.learning is string
+        && request.resource.data.learning.size() <= 5000
+        && request.resource.data.challenges is string
+        && request.resource.data.challenges.size() <= 5000
+        && request.resource.data.solutions is string
+        && request.resource.data.solutions.size() <= 5000
+        && request.resource.data.reflection is string
+        && request.resource.data.reflection.size() <= 10000
+        && request.resource.data.tomorrowFocus is string
+        && request.resource.data.tomorrowFocus.size() <= 3000
+        && request.resource.data.status in ['draft', 'published']
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && (request.resource.data.get('deletedAt', null) == null
+          || request.resource.data.deletedAt is timestamp);
+    }
+
+    function validActivity(userId, internshipId) {
+      return request.resource.data.keys().hasOnly([
+          'workDate', 'timezone', 'searchTitle', 'title', 'category', 'description',
+          'startAt', 'endAt', 'taskId', 'unplanned', 'meeting', 'revision',
+          'schemaVersion', 'createdAt', 'updatedAt', 'deletedAt'
+        ])
+        && validDateOnly(request.resource.data.workDate)
+        && request.resource.data.timezone is string
+        && request.resource.data.timezone.size() <= 100
+        && request.resource.data.searchTitle is string
+        && request.resource.data.searchTitle.size() <= 160
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.category in ['development', 'meeting', 'learning', 'testing', 'unplanned']
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 3000
+        && request.resource.data.startAt is timestamp
+        && request.resource.data.endAt is timestamp
+        && request.resource.data.endAt > request.resource.data.startAt
+        && (request.resource.data.taskId == null
+          || (request.resource.data.taskId is string
+            && request.resource.data.taskId.size() <= 128
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(request.resource.data.taskId))))
+        && request.resource.data.unplanned is bool
+        && (!request.resource.data.keys().hasAny(['meeting'])
+          || request.resource.data.meeting == null
+          || (request.resource.data.meeting is map
+            && request.resource.data.meeting.keys().hasOnly([
+              'participants', 'discussion', 'decisions', 'actionItems', 'followUpDate'
+            ])
+            && request.resource.data.meeting.participants is string
+            && request.resource.data.meeting.participants.size() <= 2000
+            && request.resource.data.meeting.discussion is string
+            && request.resource.data.meeting.discussion.size() <= 5000
+            && request.resource.data.meeting.decisions is string
+            && request.resource.data.meeting.decisions.size() <= 3000
+            && request.resource.data.meeting.actionItems is string
+            && request.resource.data.meeting.actionItems.size() <= 3000
+            && (request.resource.data.meeting.followUpDate == null
+              || validDateOnly(request.resource.data.meeting.followUpDate))))
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && (request.resource.data.get('deletedAt', null) == null
+          || request.resource.data.deletedAt is timestamp);
+    }
+
+    function validTask() {
+      return request.resource.data.keys().hasOnly([
+          'searchTitle', 'title', 'description', 'category', 'priority', 'startDate',
+          'dueDate', 'status', 'source', 'assigner', 'instructions', 'expectedOutcome',
+          'evidenceLinks', 'notes', 'estimatedMinutes', 'parentTaskId',
+          'blockerIds', 'revision', 'createdAt', 'updatedAt', 'completedAt',
+          'deletedAt', 'schemaVersion'
+        ])
+        && request.resource.data.searchTitle is string
+        && request.resource.data.searchTitle.size() <= 160
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 5000
+        && request.resource.data.category is string
+        && request.resource.data.category.size() <= 80
+        && request.resource.data.priority in ['low', 'medium', 'high']
+        && validDateOnly(request.resource.data.startDate)
+        && (request.resource.data.dueDate == null
+          || validDateOnly(request.resource.data.dueDate))
+        && (request.resource.data.dueDate == null
+          || request.resource.data.dueDate >= request.resource.data.startDate)
+        && request.resource.data.status in ['todo', 'inProgress', 'review', 'done', 'cancelled']
+        && request.resource.data.source in ['supervisor', 'teamMember', 'self', 'other']
+        && request.resource.data.assigner is string
+        && request.resource.data.assigner.size() <= 160
+        && request.resource.data.instructions is string
+        && request.resource.data.instructions.size() <= 5000
+        && request.resource.data.expectedOutcome is string
+        && request.resource.data.expectedOutcome.size() <= 3000
+        && request.resource.data.evidenceLinks is list
+        && request.resource.data.evidenceLinks.size() <= 20
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 5000
+        && (request.resource.data.estimatedMinutes == null
+          || (request.resource.data.estimatedMinutes is int
+            && request.resource.data.estimatedMinutes >= 0
+            && request.resource.data.estimatedMinutes <= 100000))
+        && (request.resource.data.parentTaskId == null
+          || (request.resource.data.parentTaskId is string
+            && request.resource.data.parentTaskId.size() <= 128))
+        && request.resource.data.blockerIds is list
+        && request.resource.data.blockerIds.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && (request.resource.data.get('completedAt', null) == null
+          || request.resource.data.completedAt is timestamp)
+        && (request.resource.data.get('deletedAt', null) == null
+          || request.resource.data.deletedAt is timestamp);
+    }
+
+    function validAttendanceDay(businessDate) {
+      return request.resource.data.keys().hasOnly([
+          'businessDate', 'timezone', 'dayType', 'leaveType', 'note',
+          'activeSessionId', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.businessDate == businessDate
+        && validDateOnly(businessDate)
+        && request.resource.data.timezone is string
+        && request.resource.data.timezone.size() <= 100
+        && request.resource.data.dayType in ['work', 'leave', 'holiday', 'absence', 'nonWorkingDay']
+        && (!request.resource.data.keys().hasAny(['leaveType'])
+          || (request.resource.data.leaveType is string
+            && request.resource.data.leaveType.size() <= 80))
+        && (!request.resource.data.keys().hasAny(['note'])
+          || (request.resource.data.note is string
+            && request.resource.data.note.size() <= 1000))
+        && (request.resource.data.activeSessionId == null
+          || (request.resource.data.activeSessionId is string
+            && request.resource.data.activeSessionId.size() <= 128))
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.schemaVersion == 1;
+    }
+
+    function validSkill() {
+      return request.resource.data.keys().hasOnly([
+          'name', 'startingLevel', 'currentLevel', 'targetLevel', 'lastAssessedDate',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.startingLevel is int
+        && request.resource.data.startingLevel >= 0
+        && request.resource.data.startingLevel <= 5
+        && request.resource.data.currentLevel is int
+        && request.resource.data.currentLevel >= 0
+        && request.resource.data.currentLevel <= 5
+        && request.resource.data.targetLevel is int
+        && request.resource.data.targetLevel >= 0
+        && request.resource.data.targetLevel <= 5
+        && (request.resource.data.lastAssessedDate == null
+          || validDateOnly(request.resource.data.lastAssessedDate))
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validGoal() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'targetDate', 'status', 'milestones',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && (request.resource.data.targetDate == null
+          || validDateOnly(request.resource.data.targetDate))
+        && request.resource.data.status in ['active', 'completed', 'archived']
+        && request.resource.data.milestones is list
+        && request.resource.data.milestones.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validWeeklyReview(weekStart) {
+      return request.resource.data.keys().hasOnly([
+          'accomplishments', 'learning', 'challenges', 'improveNextWeek',
+          'linkedJournalDates', 'linkedGoalIds', 'linkedSkillIds', 'revision',
+          'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(weekStart)
+        && request.resource.data.accomplishments is string
+        && request.resource.data.accomplishments.size() <= 3000
+        && request.resource.data.learning is string
+        && request.resource.data.learning.size() <= 3000
+        && request.resource.data.challenges is string
+        && request.resource.data.challenges.size() <= 3000
+        && request.resource.data.improveNextWeek is string
+        && request.resource.data.improveNextWeek.size() <= 3000
+        && request.resource.data.linkedJournalDates is list
+        && request.resource.data.linkedJournalDates.size() <= 7
+        && request.resource.data.linkedGoalIds is list
+        && request.resource.data.linkedGoalIds.size() <= 20
+        && request.resource.data.linkedSkillIds is list
+        && request.resource.data.linkedSkillIds.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validDailyFocus(businessDate) {
+      return request.resource.data.keys().hasOnly([
+          'businessDate', 'taskIds', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(businessDate)
+        && request.resource.data.businessDate == businessDate
+        && request.resource.data.taskIds is list
+        && request.resource.data.taskIds.size() <= 10
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validDashboardEvent() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'date', 'type', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.type in ['meeting', 'report', 'evaluation', 'reminder']
+        && request.resource.data.revision == 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validSupervisorFeedback() {
+      return request.resource.data.keys().hasOnly([
+          'date', 'from', 'comment', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.from is string
+        && request.resource.data.from.size() > 0
+        && request.resource.data.from.size() <= 120
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() > 0
+        && request.resource.data.comment.size() <= 3000
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validAttendanceSession() {
+      return request.resource.data.keys().hasOnly([
+          'checkInAt', 'checkOutAt', 'activeBreakId', 'breaksCount',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.checkInAt is timestamp
+        && (request.resource.data.checkOutAt == null
+          || (request.resource.data.checkOutAt is timestamp
+            && request.resource.data.checkOutAt >= request.resource.data.checkInAt))
+        && (request.resource.data.activeBreakId == null
+          || (request.resource.data.activeBreakId is string
+            && request.resource.data.activeBreakId.size() <= 128))
+        && request.resource.data.breaksCount is int
+        && request.resource.data.breaksCount >= 0
+        && request.resource.data.breaksCount <= 20
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function attendanceBreakPointerIsConsistent(userId, internshipId, businessDate, sessionId) {
+      let beforeId = resource.data.activeBreakId;
+      let afterId = request.resource.data.activeBreakId;
+      return afterId == beforeId
+          ? (afterId == null
+            || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(sessionId)/breaks/$(afterId)).data.endAt == null)
+            && request.resource.data.breaksCount == resource.data.breaksCount
+          : afterId == null
+            ? (beforeId != null
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(sessionId)/breaks/$(beforeId)).data.endAt is timestamp
+              && request.resource.data.breaksCount == resource.data.breaksCount)
+            : beforeId == null
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(sessionId)/breaks/$(afterId)).data.endAt == null
+              && request.resource.data.breaksCount == resource.data.breaksCount + 1;
+    }
+
+    function attendancePointerIsConsistent(userId, internshipId, businessDate) {
+      let beforeId = resource.data.activeSessionId;
+      let afterId = request.resource.data.activeSessionId;
+      return afterId == beforeId
+          ? (afterId == null
+            || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(afterId)).data.checkOutAt == null)
+          : afterId == null
+            ? (beforeId == null
+              || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(beforeId)).data.checkOutAt is timestamp)
+            : getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(afterId)).data.checkOutAt == null
+              && (beforeId == null
+                || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(beforeId)).data.checkOutAt is timestamp);
+    }
+
+    function hasAttendanceAuditRevision(userId, internshipId, businessDate) {
+      let revisionPath = /databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/revisions/$(request.resource.data.revision);
+      return existsAfter(revisionPath)
+        && getAfter(revisionPath).data.revision == request.resource.data.revision
+        && getAfter(revisionPath).data.actorUid == request.auth.uid
+        && getAfter(revisionPath).data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.revision == request.resource.data.revision;
+    }
+
+    function validAttendanceAuditRevision(userId, internshipId, businessDate) {
+      let dayPath = /databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate);
+      let previous = get(dayPath).data;
+      let updated = getAfter(dayPath).data;
+      let before = request.resource.data.before;
+      let after = request.resource.data.after;
+      return before.keys().hasOnly(['timezone', 'dayType', 'leaveType', 'note'])
+        && before.keys().hasAll(['timezone', 'dayType', 'leaveType', 'note'])
+        && before.timezone == previous.timezone
+        && before.dayType == previous.dayType
+        && before.leaveType == previous.leaveType
+        && before.note == previous.note
+        && after.keys().hasOnly(['timezone', 'dayType', 'leaveType', 'note', 'revision'])
+        && after.keys().hasAll(['timezone', 'dayType', 'leaveType', 'note', 'revision'])
+        && after.timezone == updated.timezone
+        && after.dayType == updated.dayType
+        && after.leaveType == updated.leaveType
+        && after.note == updated.note
+        && after.revision == updated.revision
+        && request.resource.data.revision == updated.revision;
+    }
+
+    function attendanceCorrectionHasAudit(userId, internshipId, businessDate) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'timezone', 'dayType', 'leaveType', 'note'
+        ])
+        || hasAttendanceAuditRevision(userId, internshipId, businessDate);
+    }
+
+    function validAttendanceBreak() {
+      return request.resource.data.keys().hasOnly([
+          'startAt', 'endAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.startAt is timestamp
+        && (request.resource.data.endAt == null
+          || (request.resource.data.endAt is timestamp
+            && request.resource.data.endAt > request.resource.data.startAt))
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validProfile() {
+      return request.resource.data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'activeInternshipId', 'timezone',
+          'preferences', 'schemaVersion', 'photoURL', 'onboardingStatus',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.email is string
+        && request.resource.data.email == request.auth.token.email
+        && (request.resource.data.activeInternshipId == null
+          || request.resource.data.activeInternshipId is string)
+        && (!request.resource.data.keys().hasAny(['timezone'])
+          || (request.resource.data.timezone is string
+            && request.resource.data.timezone.size() <= 100))
+        && (!request.resource.data.keys().hasAny(['preferences'])
+          || (request.resource.data.preferences is map
+            && request.resource.data.preferences.keys().hasOnly(['theme', 'trustedDeviceCache'])
+            && request.resource.data.preferences.theme in ['light', 'dark', 'system']
+            && request.resource.data.preferences.trustedDeviceCache is bool))
+        && (!request.resource.data.keys().hasAny(['schemaVersion'])
+          || request.resource.data.schemaVersion is int)
+        && (!request.resource.data.keys().hasAny(['onboardingStatus'])
+          || request.resource.data.onboardingStatus in ['pending', 'complete'])
+        && (!request.resource.data.keys().hasAny(['photoURL'])
+          || (request.resource.data.photoURL is string
+            && request.resource.data.photoURL.size() <= 2048))
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validNotificationPreferences() {
+      let categories = request.resource.data.categories;
+      let channels = request.resource.data.channels;
+      let quietHours = request.resource.data.quietHours;
+      let dailyDigest = request.resource.data.dailyDigest;
+      let weeklyDigest = request.resource.data.weeklyDigest;
+      return request.resource.data.keys().hasOnly([
+          'enabled', 'categories', 'channels', 'quietHours', 'dailyDigest',
+          'weeklyDigest', 'workingDays', 'weekendReminders',
+          'advanceIntervalsMinutes', 'preferredReminderTime', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'enabled', 'categories', 'channels', 'quietHours', 'dailyDigest',
+          'weeklyDigest', 'workingDays', 'weekendReminders',
+          'advanceIntervalsMinutes', 'preferredReminderTime', 'updatedAt'
+        ])
+        && request.resource.data.enabled is bool
+        && categories is map
+        && categories.keys().hasOnly([
+          'tasks', 'attendance', 'goals', 'journal', 'learning',
+          'meetings', 'internship', 'system'
+        ])
+        && categories.keys().hasAll([
+          'tasks', 'attendance', 'goals', 'journal', 'learning',
+          'meetings', 'internship', 'system'
+        ])
+        && categories.tasks is bool
+        && categories.attendance is bool
+        && categories.goals is bool
+        && categories.journal is bool
+        && categories.learning is bool
+        && categories.meetings is bool
+        && categories.internship is bool
+        && categories.system is bool
+        && categories.system == true
+        && channels is map
+        && channels.keys().hasOnly(['inApp', 'email', 'push'])
+        && channels.keys().hasAll(['inApp', 'email', 'push'])
+        && channels.inApp is bool
+        && channels.email is bool
+        && channels.push is bool
+        && channels.push == false
+        && quietHours is map
+        && quietHours.keys().hasOnly(['enabled', 'start', 'end'])
+        && quietHours.keys().hasAll(['enabled', 'start', 'end'])
+        && quietHours.enabled is bool
+        && quietHours.start is string
+        && quietHours.start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && quietHours.end is string
+        && quietHours.end.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && dailyDigest is map
+        && dailyDigest.keys().hasOnly(['enabled', 'time'])
+        && dailyDigest.keys().hasAll(['enabled', 'time'])
+        && dailyDigest.enabled is bool
+        && dailyDigest.time is string
+        && dailyDigest.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && weeklyDigest is map
+        && weeklyDigest.keys().hasOnly(['enabled', 'day', 'time'])
+        && weeklyDigest.keys().hasAll(['enabled', 'day', 'time'])
+        && weeklyDigest.enabled is bool
+        && weeklyDigest.day is int
+        && weeklyDigest.day >= 0
+        && weeklyDigest.day <= 6
+        && weeklyDigest.time is string
+        && weeklyDigest.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && request.resource.data.workingDays is list
+        && request.resource.data.workingDays.size() >= 1
+        && request.resource.data.workingDays.size() <= 7
+        && request.resource.data.workingDays.hasOnly([0, 1, 2, 3, 4, 5, 6])
+        && request.resource.data.weekendReminders is bool
+        && request.resource.data.advanceIntervalsMinutes is list
+        && request.resource.data.advanceIntervalsMinutes.size() <= 6
+        && request.resource.data.advanceIntervalsMinutes.hasOnly([5, 15, 30, 60, 1440, 10080])
+        && request.resource.data.preferredReminderTime is string
+        && request.resource.data.preferredReminderTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function activePointerIsConsistent(userId) {
+      let beforeId = resource.data.activeInternshipId;
+      let afterId = request.resource.data.activeInternshipId;
+      return afterId == beforeId
+          ? (afterId == null
+            || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(afterId)).data.status == 'active')
+          : afterId == null
+            ? (beforeId == null
+              || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(beforeId)).data.status != 'active')
+            : getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(afterId)).data.status == 'active'
+              && (beforeId == null
+                || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(beforeId)).data.status != 'active');
+    }
+
+    function validContact(contact) {
+      return contact is map
+        && contact.keys().hasOnly(['name', 'position', 'department', 'email', 'phone'])
+        && contact.name is string
+        && contact.name.size() <= 120
+        && (!contact.keys().hasAny(['position'])
+          || (contact.position is string && contact.position.size() <= 120))
+        && (!contact.keys().hasAny(['department'])
+          || (contact.department is string && contact.department.size() <= 120))
+        && contact.email is string
+        && contact.email.size() <= 254
+        && contact.phone is string
+        && contact.phone.size() <= 40;
+    }
+
+    function validInternship() {
+      return request.resource.data.keys().hasOnly([
+          'company', 'logoURL', 'position', 'department', 'location', 'type', 'startDate', 'endDate',
+          'plannedEndDate', 'scheduledWeekdays', 'workingHoursPerDay', 'startTime', 'endTime',
+          'breakDurationMinutes', 'timezone', 'workArrangement', 'supervisor',
+          'universityCoordinator', 'objectives', 'description', 'status', 'revision',
+          'createdAt', 'updatedAt', 'completedAt', 'actualEndDate'
+        ])
+        && request.resource.data.company is string
+        && request.resource.data.company.size() > 0
+        && request.resource.data.company.size() <= 120
+        && request.resource.data.logoURL is string
+        && request.resource.data.logoURL.size() <= 2048
+        && (request.resource.data.logoURL == ''
+          || request.resource.data.logoURL.matches('^https://.*$'))
+        && request.resource.data.position is string
+        && request.resource.data.position.size() > 0
+        && request.resource.data.position.size() <= 120
+        && request.resource.data.department is string
+        && request.resource.data.department.size() <= 120
+        && request.resource.data.location is string
+        && request.resource.data.location.size() <= 160
+        && request.resource.data.type is string
+        && request.resource.data.type.size() > 0
+        && request.resource.data.type.size() <= 80
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 1000
+        && request.resource.data.objectives is string
+        && request.resource.data.objectives.size() <= 3000
+        && request.resource.data.startDate is string
+        && request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.endDate is string
+        && request.resource.data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.endDate >= request.resource.data.startDate
+        && request.resource.data.plannedEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.scheduledWeekdays is list
+        && request.resource.data.scheduledWeekdays.size() >= 1
+        && request.resource.data.scheduledWeekdays.size() <= 7
+        && request.resource.data.scheduledWeekdays.hasOnly([0, 1, 2, 3, 4, 5, 6])
+        && request.resource.data.workingHoursPerDay is number
+        && request.resource.data.workingHoursPerDay >= 0.25
+        && request.resource.data.workingHoursPerDay <= 24
+        && request.resource.data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && request.resource.data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && request.resource.data.endTime > request.resource.data.startTime
+        && request.resource.data.breakDurationMinutes is int
+        && request.resource.data.breakDurationMinutes >= 0
+        && request.resource.data.breakDurationMinutes <= 240
+        && request.resource.data.timezone is string
+        && request.resource.data.timezone.size() > 0
+        && request.resource.data.timezone.size() <= 100
+        && request.resource.data.workArrangement in ['onsite', 'hybrid', 'remote']
+        && validContact(request.resource.data.supervisor)
+        && validContact(request.resource.data.universityCoordinator)
+        && request.resource.data.status in ['notStarted', 'active', 'completed', 'archived', 'cancelled']
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && (!request.resource.data.keys().hasAny(['actualEndDate'])
+          || request.resource.data.actualEndDate == null
+          || request.resource.data.actualEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && (!request.resource.data.keys().hasAny(['completedAt'])
+          || request.resource.data.completedAt == null
+          || request.resource.data.completedAt is timestamp)
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validInternshipUpdate(changed) {
+      return (!changed.hasAny(['company'])
+          || (request.resource.data.company is string
+            && request.resource.data.company.size() > 0
+            && request.resource.data.company.size() <= 120))
+        && (!changed.hasAny(['logoURL'])
+          || (request.resource.data.logoURL is string
+            && request.resource.data.logoURL.size() <= 2048
+            && (request.resource.data.logoURL == ''
+              || request.resource.data.logoURL.matches('^https://.*$'))))
+        && (!changed.hasAny(['position'])
+          || (request.resource.data.position is string
+            && request.resource.data.position.size() > 0
+            && request.resource.data.position.size() <= 120))
+        && (!changed.hasAny(['department'])
+          || (request.resource.data.department is string
+            && request.resource.data.department.size() <= 120))
+        && (!changed.hasAny(['location'])
+          || (request.resource.data.location is string
+            && request.resource.data.location.size() <= 160))
+        && (!changed.hasAny(['type'])
+          || (request.resource.data.type is string
+            && request.resource.data.type.size() > 0
+            && request.resource.data.type.size() <= 80))
+        && (!changed.hasAny(['description'])
+          || (request.resource.data.description is string
+            && request.resource.data.description.size() <= 1000))
+        && (!changed.hasAny(['objectives'])
+          || (request.resource.data.objectives is string
+            && request.resource.data.objectives.size() <= 3000))
+        && (!changed.hasAny(['startDate', 'endDate'])
+          || (request.resource.data.startDate is string
+            && request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && request.resource.data.endDate is string
+            && request.resource.data.endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && request.resource.data.endDate >= request.resource.data.startDate))
+        && (!changed.hasAny(['plannedEndDate'])
+          || request.resource.data.plannedEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && (!changed.hasAny(['scheduledWeekdays'])
+          || (request.resource.data.scheduledWeekdays is list
+            && request.resource.data.scheduledWeekdays.size() >= 1
+            && request.resource.data.scheduledWeekdays.size() <= 7
+            && request.resource.data.scheduledWeekdays.hasOnly([0, 1, 2, 3, 4, 5, 6])))
+        && (!changed.hasAny(['workingHoursPerDay'])
+          || (request.resource.data.workingHoursPerDay is number
+            && request.resource.data.workingHoursPerDay >= 0.25
+            && request.resource.data.workingHoursPerDay <= 24))
+        && (!changed.hasAny(['startTime', 'endTime'])
+          || (request.resource.data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+            && request.resource.data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+            && request.resource.data.endTime > request.resource.data.startTime))
+        && (!changed.hasAny(['breakDurationMinutes'])
+          || (request.resource.data.breakDurationMinutes is int
+            && request.resource.data.breakDurationMinutes >= 0
+            && request.resource.data.breakDurationMinutes <= 240))
+        && (!changed.hasAny(['timezone'])
+          || (request.resource.data.timezone is string
+            && request.resource.data.timezone.size() > 0
+            && request.resource.data.timezone.size() <= 100))
+        && (!changed.hasAny(['workArrangement'])
+          || request.resource.data.workArrangement in ['onsite', 'hybrid', 'remote'])
+        && (!changed.hasAny(['supervisor'])
+          || validContact(request.resource.data.supervisor))
+        && (!changed.hasAny(['universityCoordinator'])
+          || validContact(request.resource.data.universityCoordinator))
+        && (!changed.hasAny(['status'])
+          || request.resource.data.status in ['notStarted', 'active', 'completed', 'archived', 'cancelled'])
+        && (!changed.hasAny(['revision'])
+          || (request.resource.data.revision is int
+            && request.resource.data.revision >= 1))
+        && (!changed.hasAny(['completedAt'])
+          || request.resource.data.get('completedAt', null) == null
+          || request.resource.data.completedAt is timestamp)
+        && (!changed.hasAny(['actualEndDate'])
+          || (request.resource.data.status == 'completed'
+            && request.resource.data.actualEndDate is string
+            && request.resource.data.actualEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && request.resource.data.actualEndDate >= request.resource.data.startDate));
+    }
+
+    function validInternshipObjective() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'category', 'priority', 'startDate', 'targetDate',
+          'status', 'progress', 'relatedSkillIds', 'relatedGoalIds', 'relatedTaskIds',
+          'relatedJournalDates', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.category is string
+        && request.resource.data.category.size() <= 80
+        && request.resource.data.priority in ['low', 'medium', 'high']
+        && request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.targetDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.targetDate >= request.resource.data.startDate
+        && request.resource.data.status in ['notStarted', 'inProgress', 'completed', 'onHold']
+        && request.resource.data.progress is int
+        && request.resource.data.progress >= 0
+        && request.resource.data.progress <= 100
+        && (request.resource.data.status != 'completed' || request.resource.data.progress == 100)
+        && request.resource.data.relatedSkillIds is list
+        && request.resource.data.relatedSkillIds.size() <= 20
+        && request.resource.data.relatedGoalIds is list
+        && request.resource.data.relatedGoalIds.size() <= 20
+        && request.resource.data.relatedTaskIds is list
+        && request.resource.data.relatedTaskIds.size() <= 20
+        && request.resource.data.relatedJournalDates is list
+        && request.resource.data.relatedJournalDates.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validInternshipResponsibility() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'category', 'expectedOutcome', 'startDate', 'status',
+          'actualAccomplishment', 'relatedTaskIds', 'relatedAchievementIds',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.category is string
+        && request.resource.data.category.size() <= 80
+        && request.resource.data.expectedOutcome is string
+        && request.resource.data.expectedOutcome.size() <= 1000
+        && request.resource.data.actualAccomplishment is string
+        && request.resource.data.actualAccomplishment.size() <= 2000
+        && request.resource.data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.status in ['active', 'completed', 'paused']
+        && request.resource.data.relatedTaskIds is list
+        && request.resource.data.relatedTaskIds.size() <= 20
+        && request.resource.data.relatedAchievementIds is list
+        && request.resource.data.relatedAchievementIds.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validInternshipContact() {
+      return request.resource.data.keys().hasOnly([
+          'name', 'position', 'department', 'email', 'phone', 'notes',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.position is string
+        && request.resource.data.position.size() <= 120
+        && request.resource.data.department is string
+        && request.resource.data.department.size() <= 120
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 40
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 1000
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validInternshipMilestone() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'date', 'type', 'notes', 'goalId', 'revision',
+          'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.type in ['milestone', 'project', 'review']
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 2000
+        && (request.resource.data.goalId == null || request.resource.data.goalId is string)
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validScheduleException() {
+      return request.resource.data.keys().hasOnly([
+          'date', 'type', 'note', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.type in ['holiday', 'leave', 'nonWorkingDay', 'specialWorkingDay']
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 1000
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validInternshipReview() {
+      return request.resource.data.keys().hasOnly([
+          'date', 'type', 'from', 'comment', 'nextSteps', 'relatedGoalIds',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.type in ['checkIn', 'midpoint', 'final', 'other']
+        && request.resource.data.from is string
+        && request.resource.data.from.size() <= 120
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() <= 3000
+        && request.resource.data.nextSteps is string
+        && request.resource.data.nextSteps.size() <= 2000
+        && request.resource.data.relatedGoalIds is list
+        && request.resource.data.relatedGoalIds.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function hasAuditRevision(userId, internshipId) {
+      let revisionPath = /databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/revisions/$(request.resource.data.revision);
+      return existsAfter(revisionPath)
+        && getAfter(revisionPath).data.revision == request.resource.data.revision
+        && getAfter(revisionPath).data.actorUid == request.auth.uid
+        && getAfter(revisionPath).data.createdAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && validProfile()
+        && request.resource.data.activeInternshipId == null
+        && request.resource.data.onboardingStatus == 'pending';
+      allow update: if isOwner(userId)
+        && validProfile()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'timezone', 'preferences', 'photoURL',
+          'activeInternshipId', 'onboardingStatus', 'updatedAt'
+        ])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['onboardingStatus'])
+          || (resource.data.onboardingStatus == 'pending'
+            && request.resource.data.onboardingStatus == 'complete'))
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt
+        && activePointerIsConsistent(userId);
+      allow delete: if false;
+
+      match /legalAcceptances/{acceptanceId} {
+        allow read: if isAuthenticatedOwner(userId);
+        allow create: if isAuthenticatedOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'userId', 'documentId', 'documentVersion', 'consentType', 'acceptedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'userId', 'documentId', 'documentVersion', 'consentType', 'acceptedAt'
+          ])
+          && request.resource.data.userId == userId
+          && request.resource.data.documentVersion is string
+          && request.resource.data.documentVersion.matches('^[0-9]+\\.[0-9]+\\.[0-9]+$')
+          && acceptanceId == request.resource.data.documentId + '-' + request.resource.data.documentVersion
+          && ((request.resource.data.documentId == 'terms'
+              && request.resource.data.consentType == 'terms_acceptance')
+            || (request.resource.data.documentId == 'privacy'
+              && request.resource.data.consentType == 'privacy_acknowledgement'))
+          && request.resource.data.acceptedAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /notifications/{notificationId} {
+        allow read: if isOwner(userId);
+        allow create: if false;
+        allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'archivedAt'])
+          && request.resource.data.userId == userId
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['readAt'])
+            || request.resource.data.readAt == request.time)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['archivedAt'])
+            || request.resource.data.archivedAt == request.time);
+        allow delete: if isOwner(userId);
+      }
+
+      match /notificationPreferences/{preferenceId} {
+        allow read: if isOwner(userId) && preferenceId == 'current';
+        allow create, update: if isOwner(userId)
+          && preferenceId == 'current'
+          && validNotificationPreferences();
+        allow delete: if false;
+      }
+
+      match /notificationState/{stateId} {
+        allow read: if isOwner(userId) && stateId == 'summary';
+        allow write: if false;
+      }
+
+      match /internships/{internshipId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && validInternship()
+          && request.resource.data.status == 'notStarted'
+          && request.resource.data.get('actualEndDate', null) == null
+          && request.resource.data.revision == 1
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (resource.data.keys().hasAny(['plannedEndDate'])
+            ? request.resource.data.plannedEndDate == resource.data.plannedEndDate
+            : request.resource.data.plannedEndDate == resource.data.endDate)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'company', 'logoURL', 'position', 'department', 'location', 'type', 'startDate', 'endDate',
+            'plannedEndDate', 'scheduledWeekdays', 'workingHoursPerDay', 'startTime', 'endTime',
+            'breakDurationMinutes', 'timezone', 'workArrangement', 'supervisor',
+            'universityCoordinator', 'objectives', 'description', 'status', 'revision',
+            'updatedAt', 'completedAt', 'actualEndDate'
+          ])
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.revision == resource.data.revision + 1
+          && hasAuditRevision(userId, internshipId)
+          && validInternshipUpdate(request.resource.data.diff(resource.data).affectedKeys())
+          && (
+            resource.data.status == request.resource.data.status
+              ? (
+                  request.resource.data.get('completedAt', null) == resource.data.get('completedAt', null)
+                  && request.resource.data.get('actualEndDate', null) == resource.data.get('actualEndDate', null)
+                  && (
+                    (resource.data.status == 'notStarted'
+                      && get(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == null)
+                    || (resource.data.status == 'active'
+                      && get(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == internshipId)
+                    || (resource.data.status in ['completed', 'archived', 'cancelled']
+                      && get(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == null)
+                  )
+                )
+              : (
+                  (resource.data.status == 'notStarted'
+                    && request.resource.data.status == 'active'
+                    && request.resource.data.get('completedAt', null) == null
+                    && getAfter(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == internshipId)
+                  || (resource.data.status == 'active'
+                    && request.resource.data.status == 'completed'
+                    && get(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == internshipId
+                    && getAfter(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == null
+                    && request.resource.data.actualEndDate is string
+                    && request.resource.data.actualEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+                    && request.resource.data.completedAt == request.time)
+                  || (resource.data.status == 'notStarted'
+                    && request.resource.data.status == 'cancelled'
+                    && request.resource.data.get('completedAt', null) == null
+                    && getAfter(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == null)
+                  || (resource.data.status == 'completed'
+                    && request.resource.data.status == 'archived'
+                    && request.resource.data.get('completedAt', null) == resource.data.get('completedAt', null)
+                    && request.resource.data.get('actualEndDate', null) == resource.data.get('actualEndDate', null)
+                    && get(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == null)
+                )
+          );
+        allow delete: if false;
+
+          match /revisions/{revisionId} {
+            allow read: if isOwner(userId);
+            allow create: if isOwner(userId)
+              && request.resource.data.keys().hasOnly([
+                'revision', 'actorUid', 'reason', 'before', 'after', 'createdAt'
+              ])
+              && request.resource.data.revision is int
+              && request.resource.data.revision >= 2
+              && request.resource.data.actorUid == request.auth.uid
+              && request.resource.data.reason is string
+              && request.resource.data.reason.size() > 0
+              && request.resource.data.reason.size() <= 500
+              && request.resource.data.before is map
+              && request.resource.data.after is map
+              && request.resource.data.createdAt == request.time
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)).data.revision == request.resource.data.revision;
+            allow update, delete: if false;
+          }
+
+        match /objectives/{objectiveId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validInternshipObjective()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validInternshipObjective()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /responsibilities/{responsibilityId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validInternshipResponsibility()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validInternshipResponsibility()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /contacts/{contactId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validInternshipContact()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validInternshipContact()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /milestones/{milestoneId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validInternshipMilestone()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validInternshipMilestone()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /scheduleExceptions/{exceptionId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validScheduleException()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validScheduleException()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /reviews/{reviewId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validInternshipReview()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validInternshipReview()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /dailyLogs/{businessDate} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validDailyLog(businessDate)
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validDailyLog(businessDate)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+
+          match /revisions/{revisionId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow write: if false;
+          }
+        }
+
+        match /activities/{activityId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validActivity(userId, internshipId)
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validActivity(userId, internshipId)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+
+          match /revisions/{revisionId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow write: if false;
+          }
+        }
+
+        match /tasks/{taskId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validTask()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validTask()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /skills/{skillId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validSkill()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validSkill()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /goals/{goalId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validGoal()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validGoal()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /weeklyReviews/{weekStart} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validWeeklyReview(weekStart)
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validWeeklyReview(weekStart)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /dailyFocus/{businessDate} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validDailyFocus(businessDate)
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validDailyFocus(businessDate)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /events/{eventId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId) && validDashboardEvent();
+          allow update: if false;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /feedback/{feedbackId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId) && validSupervisorFeedback();
+          allow update: if false;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /attendanceDays/{businessDate} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validAttendanceDay(businessDate)
+            && request.resource.data.revision == 1
+            && (request.resource.data.activeSessionId == null
+              || getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(request.resource.data.activeSessionId)).data.checkOutAt == null)
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validAttendanceDay(businessDate)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && attendancePointerIsConsistent(userId, internshipId, businessDate)
+            && attendanceCorrectionHasAudit(userId, internshipId, businessDate)
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+
+          match /revisions/{revisionId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && request.resource.data.keys().hasOnly([
+                'revision', 'actorUid', 'reason', 'before', 'after', 'createdAt'
+              ])
+              && request.resource.data.revision is int
+              && request.resource.data.revision >= 2
+              && request.resource.data.actorUid == request.auth.uid
+              && request.resource.data.reason is string
+              && request.resource.data.reason.size() > 0
+              && request.resource.data.reason.size() <= 500
+              && request.resource.data.before is map
+              && request.resource.data.after is map
+              && validAttendanceAuditRevision(userId, internshipId, businessDate)
+              && request.resource.data.createdAt == request.time
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.revision == request.resource.data.revision
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.updatedAt == request.time;
+            allow update, delete: if false;
+          }
+
+          match /sessions/{sessionId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && validAttendanceSession()
+              && request.resource.data.checkOutAt == null
+              && request.resource.data.activeBreakId == null
+              && request.resource.data.breaksCount == 0
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.updatedAt == request.time
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.activeSessionId == sessionId;
+            allow update: if hasInternship(userId, internshipId)
+              && validAttendanceSession()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'checkOutAt', 'activeBreakId', 'breaksCount', 'updatedAt'
+              ])
+              && request.resource.data.checkInAt == resource.data.checkInAt
+              && request.resource.data.createdAt == resource.data.createdAt
+              && resource.data.checkOutAt == null
+              && attendanceBreakPointerIsConsistent(userId, internshipId, businessDate, sessionId)
+              && (
+                (request.resource.data.checkOutAt is timestamp
+                  && request.resource.data.activeBreakId == null
+                  && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.activeSessionId == null)
+                || (request.resource.data.checkOutAt == null)
+              )
+              && request.resource.data.updatedAt == request.time;
+            allow delete: if hasInternship(userId, internshipId);
+
+            match /breaks/{breakId} {
+              allow read: if hasInternship(userId, internshipId);
+              allow create: if hasInternship(userId, internshipId)
+                && validAttendanceBreak()
+                && request.resource.data.endAt == null
+                && request.resource.data.startAt == request.time
+                && request.resource.data.createdAt == request.time
+                && request.resource.data.updatedAt == request.time
+                && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(sessionId)).data.checkOutAt == null
+                && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(sessionId)).data.activeBreakId == breakId;
+              allow update: if hasInternship(userId, internshipId)
+                && validAttendanceBreak()
+                && resource.data.endAt == null
+                && request.resource.data.endAt is timestamp
+                && request.resource.data.createdAt == resource.data.createdAt
+                && request.resource.data.startAt == resource.data.startAt
+                && request.resource.data.endAt == request.time
+                && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)/sessions/$(sessionId)).data.activeBreakId == null
+                && request.resource.data.updatedAt == request.time;
+              allow delete: if hasInternship(userId, internshipId);
+            }
+          }
+        }
+      }
+    }
+  }
+}

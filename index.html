@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#F5F6F5">
+    <meta name="description" content="A private workspace for your internship, progress, and professional growth.">
+    <script>
+      (() => {
+        let preference = "light";
+        try {
+          const stored = localStorage.getItem("internshipos.theme");
+          if (stored === "dark" || stored === "system") preference = stored;
+        } catch {
+          preference = "light";
+        }
+        const theme = preference === "system"
+          ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+          : preference;
+        document.documentElement.dataset.themeMode = preference;
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        const themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.content = theme === "dark" ? "#111816" : "#F5F6F5";
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <title>InternshipOS — Your next chapter</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,155 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type PropsWithChildren
+} from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getFirebaseClient } from "../../lib/firebase/client";
+import { useAuth } from "../../features/auth/AuthProvider";
+import { getUserProfile, updateUserTheme, type UserProfile } from "../../features/auth/profile";
+import {
+  applyResolvedTheme,
+  readThemePreference,
+  resolveTheme,
+  systemPrefersDark,
+  THEME_STORAGE_KEY,
+  type ThemePreference
+} from "./appearance";
+
+interface ThemeContextValue {
+  preference: ThemePreference;
+  setPreference: (preference: ThemePreference) => void;
+  syncError: string | null;
+}
+
+const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+export function ThemeProvider({ children }: PropsWithChildren) {
+  const { status, user } = useAuth();
+  const queryClient = useQueryClient();
+  const [preference, setPreferenceState] = useState(readThemePreference);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const preferenceRef = useRef(preference);
+  const profileAppliedForUser = useRef<string | null>(null);
+  const manuallyChanged = useRef(false);
+  const writeGeneration = useRef(0);
+  const writeQueue = useRef<Promise<void>>(Promise.resolve());
+
+  const profileQuery = useQuery({
+    queryKey: ["profile", user?.uid],
+    enabled: status === "signedIn" && Boolean(user),
+    queryFn: async () => {
+      const client = await getFirebaseClient();
+      if (!client || !user) throw new Error("Your session is no longer available.");
+      const firestore = await client.getFirestore();
+      return getUserProfile(firestore, user.uid);
+    }
+  });
+
+  useEffect(() => {
+    profileAppliedForUser.current = null;
+    manuallyChanged.current = false;
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user || !profileQuery.data || profileAppliedForUser.current === user.uid) return;
+    profileAppliedForUser.current = user.uid;
+    if (manuallyChanged.current) return;
+
+    const savedPreference = profileQuery.data.preferences.theme;
+    preferenceRef.current = savedPreference;
+    setPreferenceState(savedPreference);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, savedPreference);
+    } catch {
+      setStorageError("The theme is active, but this browser could not store it on this device.");
+    }
+    applyResolvedTheme(savedPreference, resolveTheme(savedPreference, systemPrefersDark()));
+  }, [profileQuery.data, user]);
+
+  useEffect(() => {
+    applyResolvedTheme(preference, resolveTheme(preference, systemPrefersDark()));
+  }, []);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const updateSystemTheme = (event: MediaQueryListEvent) => {
+      if (preferenceRef.current === "system") {
+        applyResolvedTheme("system", event.matches ? "dark" : "light");
+      }
+    };
+    mediaQuery.addEventListener("change", updateSystemTheme);
+    return () => mediaQuery.removeEventListener("change", updateSystemTheme);
+  }, []);
+
+  const setPreference = useCallback((nextPreference: ThemePreference) => {
+    if (nextPreference === preferenceRef.current) return;
+
+    preferenceRef.current = nextPreference;
+    manuallyChanged.current = true;
+    setStorageError(null);
+    setSyncError(null);
+
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextPreference);
+    } catch {
+      setStorageError("The theme is active, but this browser could not store it on this device.");
+    }
+
+    const nextTheme = resolveTheme(nextPreference, systemPrefersDark());
+    const applyPreference = () => {
+      setPreferenceState(nextPreference);
+      applyResolvedTheme(nextPreference, nextTheme);
+    };
+    if (
+      !(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      && "startViewTransition" in document
+      && typeof document.startViewTransition === "function"
+    ) {
+      document.startViewTransition(applyPreference);
+    } else {
+      applyPreference();
+    }
+
+    if (status !== "signedIn" || !user) return;
+    const generation = ++writeGeneration.current;
+    const queuedWrite = writeQueue.current.then(async () => {
+      if (generation !== writeGeneration.current) return;
+      const client = await getFirebaseClient();
+      if (!client) throw new Error("Firebase is not configured.");
+      const firestore = await client.getFirestore();
+      await updateUserTheme(firestore, user.uid, nextPreference);
+      queryClient.setQueryData<UserProfile>(["profile", user.uid], (profile) => profile
+        ? { ...profile, preferences: { ...profile.preferences, theme: nextPreference } }
+        : profile);
+    });
+    writeQueue.current = queuedWrite.catch(() => undefined);
+    void queuedWrite.then(() => {
+      if (generation === writeGeneration.current) setSyncError(null);
+    }, (reason: unknown) => {
+      if (generation === writeGeneration.current) {
+        setSyncError(reason instanceof Error ? reason.message : "The theme preference could not be synced to your account.");
+      }
+    });
+  }, [queryClient, status, user]);
+
+  const visibleError = syncError ?? storageError;
+  return (
+    <ThemeContext.Provider value={{ preference, setPreference, syncError: visibleError }}>
+      {children}
+    </ThemeContext.Provider>
+  );
+}
+
+export function useTheme(): ThemeContextValue {
+  const context = useContext(ThemeContext);
+  if (!context) throw new Error("useTheme must be used inside ThemeProvider.");
+  return context;
+}
+

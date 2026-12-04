@@ -1,0 +1,76 @@
+# InternshipOS Deployment Guide
+
+**Status:** Deployment targets are recommendations only. No production Firebase or hosting deployment was verified during the audit.
+
+## Environments
+
+Maintain distinct Firebase development/emulator and production projects. Do not copy production data into emulator tests. Keep `.env.local` local and use the hosting provider's environment-variable store for public `VITE_FIREBASE_*` configuration. Firebase Web App settings are public; service-account credentials and private keys must never be embedded in the frontend.
+
+Root app requirements: Node.js 24 LTS (per README), npm, Java for Firebase Emulator Suite, and Firebase CLI. Functions package targets Node.js 22. CI must validate the exact runtimes rather than relying on a host-version fallback.
+
+## Local setup
+
+```powershell
+npm install
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+For emulator-backed development, set `VITE_USE_FIREBASE_EMULATORS=true` in the local environment and run:
+
+```powershell
+npm run emulators
+```
+
+Browser tests start their own Auth, Firestore, and Functions emulators. Avoid running multiple emulator suites against the same configured ports concurrently.
+
+## Frontend hosting
+
+Recommended static hosting is Cloudflare Pages:
+
+- Build command: `npm run build`
+- Output directory: `dist`
+- Set the required `VITE_FIREBASE_*` client values for the target Firebase project.
+- Set `VITE_FIREBASE_APPCHECK_SITE_KEY` to the reCAPTCHA v3 site key registered for the production web app. It is a public client key; never put a secret key in Vite variables.
+- Configure SPA fallback to `index.html`.
+- Configure CSP and other response headers after reviewing the inline theme bootstrap in `index.html`; avoid broadly weakening policy for convenience.
+
+Firebase Hosting is an alternative, but hosting configuration is not currently present in `firebase.json`.
+
+## Firebase deployment
+
+Review the target project, plan, environment, budgets, and rollout before any deploy. Do not deploy from a workspace without verifying the active Firebase project.
+
+```powershell
+firebase deploy --only firestore:rules,firestore:indexes
+firebase deploy --only functions
+```
+
+`deleteMyAccount` is a Functions v2 callable in `us-central1` with Node.js 22. Deployment requires a billing-enabled Firebase plan. The callable is not deployed by this repository audit. Configure budget alerts and review expected invocation, Firestore recursive-delete, logging, and egress costs before activation.
+
+Before production:
+
+- Create/select separate production and development Firebase projects.
+- Enable only needed Auth providers and configure authorized domains.
+- Register the reCAPTCHA v3 App Check provider for the production web app. The production client requires its site key; the Firebase Console enforcement mode is a separate project setting.
+- Review Rules and indexes against production data/query patterns.
+- Deploy notification Rules/indexes and Functions triggers together. Enable Firestore TTL on notification (90 days), counter-event (90 days), and email outbox (30 days) `expiresAt` fields; verify TTL activation in the target project.
+- Email delivery uses the Firebase Trigger Email extension. Install it in the target Firebase project, configure its SMTP connection URI and approved sender/reply-to addresses in the extension setup, and leave the monitored collection path as `mail`. SMTP credentials belong in the extension's Secret Manager configuration; never put them in the web app or repository. Firestore Rules intentionally deny client access to `mail`.
+- Keep `EMAIL_DELIVERY_ENABLED` (Functions parameter) and `VITE_EMAIL_DELIVERY_ENABLED` (Hosting build environment) false until the extension is installed and a test delivery succeeds; then set both to `true` together. The Functions default is false. Emails are sent only for opted-in categories to the user's verified Firebase Auth email. The extension records delivery status and handles delivery retries; verify its status/error monitoring in the target project.
+- Email delivery is currently generated only for actual internship start/completion events. No task/attendance/journal/goal/meeting reminder sources, scheduled reminder processor, digest delivery, FCM web-push configuration, or push-token lifecycle are implemented.
+- Start App Check in monitor mode, validate legitimate traffic, then enforce it for Firestore and callable Functions. The app initializes the provider in production; monitoring and enforcement must be completed in Firebase Console.
+- Add Storage Rules only when a real upload workflow is built and reviewed.
+- Deploy callable functions and verify recent auth, confirmation, retry, and deletion against a disposable test account.
+- Verify email opt-in, a successful extension delivery, retry/failure status, and that account deletion removes the user's extension mail records before enabling email for users.
+- Configure error reporting, quota alerts, operational ownership, backup/recovery, and rollback.
+
+## Backup, rollback, and data safety
+
+- Current user-triggered JSON export is not an automatic backup and contains only implemented profile/internship/revision records.
+- No scheduled Firestore export/backup is configured. Define retention, encryption, restore ownership, cost, and a restore drill before claiming recoverability.
+- Security Rules and Functions can be redeployed from source. Treat schema changes as additive where possible and test any migration with a copy/emulator before production.
+- Never run destructive migrations or test account deletion against production accounts.
+
+## Deployment readiness
+
+The application is not ready for public deployment. See [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md); required blockers include completing core modules, App Check, CI, security/accessibility/performance checks, export/deletion coverage as schema grows, and production operations.

@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+
+# Builds and generated output
+dist/
+functions/lib/
+coverage/
+.vite/
+
+# Test and emulator output
+.firebase/
+playwright-report/
+test-results/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+functions/.env*
+!functions/.env.example
+
+# Package manager and runtime logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm/
+.pnpm-store/
+.yarn/
+
+# Editors and operating systems
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+.DS_Store
+Thumbs.db
