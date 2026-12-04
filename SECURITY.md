@@ -26,7 +26,7 @@ Storage is currently unconfigured and unused. Add Storage Rules, emulator covera
 
 ## Hardening and residual concerns
 
-1. **App Check:** the client now initializes the reCAPTCHA v3 provider for production builds and fails clearly if the public site key is absent. Emulator/development use remains separate. Register the provider in Firebase Console, monitor legitimate traffic, then enable enforcement for Firestore and callable Functions. App Check is supplemental; Rules remain the authorization boundary.
+1. **App Check:** the client initializes the reCAPTCHA Enterprise provider for production builds and fails clearly if the public site key is absent. Emulator/development use remains separate. Register the provider in Firebase Console, monitor legitimate traffic, then enable enforcement for Firestore and callable Functions. App Check is supplemental; Rules remain the authorization boundary.
 2. **Deletion session binding:** the UI reauthenticates whichever Firebase user is active at submit time, rather than locking the account identity captured when the dialog opened. The server deletes the callable caller UID, so no cross-account deletion path was found; disable account switching while the dialog is open and verify the UID before reauthentication/call.
 3. **Deletion retries:** the UID lock mitigates concurrent invocations, but no idempotency key or exhaustive transient-failure test exists. Validate repeated calls, lock expiry, Auth deletion failure, and partial Firestore deletion in emulator tests.
 4. **Account-switch cleanup:** `WorkspacePage` clears React Query on its sign-out path, but sign-out/account switch across tabs and stale visible data need dedicated tests. No cross-account leak was confirmed.

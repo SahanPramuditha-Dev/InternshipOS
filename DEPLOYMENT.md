@@ -31,7 +31,7 @@ Recommended static hosting is Cloudflare Pages:
 - Build command: `npm run build`
 - Output directory: `dist`
 - Set the required `VITE_FIREBASE_*` client values for the target Firebase project.
-- Set `VITE_FIREBASE_APPCHECK_SITE_KEY` to the reCAPTCHA v3 site key registered for the production web app. It is a public client key; never put a secret key in Vite variables.
+- Set `VITE_FIREBASE_APPCHECK_SITE_KEY` to the score-based reCAPTCHA Enterprise site key registered for the production web app. It is a public client key; never put a secret key in Vite variables.
 - Configure SPA fallback to `index.html`.
 - Configure CSP and other response headers after reviewing the inline theme bootstrap in `index.html`; avoid broadly weakening policy for convenience.
 
@@ -52,7 +52,7 @@ Before production:
 
 - Create/select separate production and development Firebase projects.
 - Enable only needed Auth providers and configure authorized domains.
-- Register the reCAPTCHA v3 App Check provider for the production web app. The production client requires its site key; the Firebase Console enforcement mode is a separate project setting.
+- Register the Fraud Defense (reCAPTCHA Enterprise) App Check provider for the production web app. The production client requires its site key; the Firebase Console enforcement mode is a separate project setting.
 - Review Rules and indexes against production data/query patterns.
 - Deploy notification Rules/indexes and Functions triggers together. Enable Firestore TTL on notification (90 days), counter-event (90 days), and email outbox (30 days) `expiresAt` fields; verify TTL activation in the target project.
 - Email delivery uses the Firebase Trigger Email extension. Install it in the target Firebase project, configure its SMTP connection URI and approved sender/reply-to addresses in the extension setup, and leave the monitored collection path as `mail`. SMTP credentials belong in the extension's Secret Manager configuration; never put them in the web app or repository. Firestore Rules intentionally deny client access to `mail`.

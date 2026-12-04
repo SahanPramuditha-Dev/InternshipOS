@@ -51,7 +51,7 @@ async function createFirebaseClient(): Promise<FirebaseClient> {
   if (appCheckSiteKey) {
     const appCheckSdk = await import("firebase/app-check");
     appCheckSdk.initializeAppCheck(app, {
-      provider: new appCheckSdk.ReCaptchaV3Provider(appCheckSiteKey),
+      provider: new appCheckSdk.ReCaptchaEnterpriseProvider(appCheckSiteKey),
       isTokenAutoRefreshEnabled: true
     });
   }
