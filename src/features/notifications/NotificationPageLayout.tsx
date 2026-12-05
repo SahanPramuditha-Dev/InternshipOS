@@ -18,7 +18,7 @@ export function NotificationPageLayout({
   contextDetail
 }: PropsWithChildren<{
   title: string;
-  contentWidth?: "standard" | "narrow";
+  contentWidth?: "standard" | "narrow" | "wide";
   hidePageTitle?: boolean;
   area?: PageArea;
   contextDetail?: string;
@@ -36,25 +36,21 @@ export function NotificationPageLayout({
     account: {
       label: "Account context",
       detail: "Private account data",
-      header: "Private account workspace",
       footer: "Private, account-scoped settings"
     },
     internship: {
       label: "Internship context",
       detail: contextDetail || "Current internship",
-      header: contextDetail || "Current internship workspace",
       footer: "Private, internship-scoped records"
     },
     notifications: {
       label: "Notification context",
       detail: "Private to your account",
-      header: "Private notification workspace",
       footer: "Private, account-scoped notifications"
     },
     reports: {
       label: "Account context",
       detail: "Private account data",
-      header: "Private account workspace",
       footer: "Private, account-scoped reports"
     }
   }[area];
@@ -67,15 +63,16 @@ export function NotificationPageLayout({
       </a>
       <div className="flex min-h-screen">
         <aside className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
-          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
-            <Link to="/dashboard" className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
+          <div className={`app-sidebar__brand-row flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "is-collapsed" : "justify-between px-3"}`}>
+            {!sidebarCollapsed && <Link to="/dashboard" className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" aria-label="InternshipOS home">
               <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
-              {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
-            </Link>
+              <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>
+            </Link>}
             <button
-              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
+              className="sidebar-collapse-toggle grid size-9 shrink-0 place-items-center rounded-lg border border-transparent text-slate-600 transition-[background,color,border,box-shadow,transform] duration-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               type="button"
               aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!sidebarCollapsed}
               aria-controls="notification-sidebar"
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -109,15 +106,11 @@ export function NotificationPageLayout({
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="app-topbar sticky top-0 z-20 border-b border-slate-200 bg-white">
-            <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-8 lg:px-8">
+            <div className="app-frame-inner flex min-h-16 items-center justify-between gap-3 px-5 sm:px-8 lg:px-8">
               <div className="flex min-w-0 items-center gap-2">
                 <Link to="/internships" className="rounded-md text-slate-600 hover:text-navy lg:hidden" aria-label="Back to my internship">
                   <BriefcaseBusiness size={18} aria-hidden="true" />
                 </Link>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-navy">{title}</p>
-                  <p className="hidden text-[11px] text-slate-500 sm:block">{context.header}</p>
-                </div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {user && <NotificationBell userId={user.uid} />}
@@ -125,8 +118,8 @@ export function NotificationPageLayout({
                 {user && (
                   <Link
                     className="flex min-h-10 items-center gap-2 rounded-lg px-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-                    to="/internships"
-                    aria-label="My account and internship settings"
+                    to="/settings"
+                    aria-label="Account settings"
                   >
                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-50 text-sm font-semibold text-blue-800" aria-hidden="true">
                       {displayName.slice(0, 1).toUpperCase()}
@@ -137,9 +130,9 @@ export function NotificationPageLayout({
               </div>
             </div>
           </header>
-          <main id="notification-main" className={`app-main mx-auto w-full max-w-7xl flex-1 px-5 py-8 pb-24 sm:px-8 sm:py-12 lg:px-8 lg:pb-8 ${contentWidth === "narrow" ? "app-main--narrow" : ""}`}>
+          <main id="notification-main" className={`app-main w-full flex-1 px-5 py-8 pb-24 sm:px-8 sm:py-12 lg:px-8 lg:pb-8 ${contentWidth === "narrow" ? "app-main--narrow" : contentWidth === "wide" ? "app-main--wide" : ""}`}>
             {!hidePageTitle && <h1 className="page-title text-navy">{title}</h1>}
-            {notificationPage && <nav className="mt-5 flex gap-6 border-b border-slate-200" aria-label="Notification pages">
+            {notificationPage && <nav className="notification-page-tabs" aria-label="Notification pages">
               <Link
                 className={`border-b-2 px-1 pb-3 text-sm font-semibold ${notificationCenterPage ? "border-blue-700 text-blue-800" : "border-transparent text-slate-600 hover:text-navy"}`}
                 to="/notifications"
@@ -157,7 +150,7 @@ export function NotificationPageLayout({
             </nav>}
             {children}
           </main>
-          <footer className="app-footer mx-auto w-full max-w-7xl border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">
+          <footer className="app-footer app-frame-inner border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">
             {context.footer}
           </footer>
         </div>

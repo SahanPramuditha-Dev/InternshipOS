@@ -451,15 +451,16 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
       </a>
       <div className="flex min-h-screen">
         <aside id="workspace-sidebar" className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
-          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
-            <a className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" href="/dashboard" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
+          <div className={`app-sidebar__brand-row flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "is-collapsed" : "justify-between px-3"}`}>
+            {!sidebarCollapsed && <a className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" href="/dashboard" aria-label="InternshipOS home">
               <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
-              {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
-            </a>
+              <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>
+            </a>}
             <button
-              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
+              className="sidebar-collapse-toggle grid size-9 shrink-0 place-items-center rounded-lg border border-transparent text-slate-600 transition-[background,color,border,box-shadow,transform] duration-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               type="button"
               aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!sidebarCollapsed}
               aria-controls="workspace-sidebar"
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -503,7 +504,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
 
         <div className="flex min-h-screen min-w-0 flex-1 flex-col">
           <header className="app-topbar sticky top-0 z-20 border-b border-slate-200 bg-white">
-            <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-8 lg:px-8">
+            <div className="app-frame-inner flex min-h-16 items-center justify-between gap-3 px-5 sm:px-8 lg:px-8">
               <div className="flex min-w-0 items-center gap-2">
                 <a className="flex items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 lg:hidden" href="/dashboard" aria-label="InternshipOS home">
                   <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
@@ -532,6 +533,14 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
                       <p className="truncate text-sm font-semibold text-navy">{profile?.displayName || "Your account"}</p>
                       <p className="truncate text-xs text-slate-500">{user?.email}</p>
                     </div>
+                    <Link
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
+                      to="/settings"
+                      onClick={() => setProfileMenuOpen(false)}
+                    >
+                      <Settings2 size={16} aria-hidden="true" />
+                      Settings
+                    </Link>
                     <button
                       className="mt-1 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
                       type="button"
@@ -570,7 +579,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
             </div>
           </header>
 
-      <main id="main-content" className="app-main mx-auto w-full max-w-7xl flex-1 px-5 py-8 pb-24 sm:px-8 sm:py-12 lg:px-8 lg:pb-8">
+      <main id="main-content" className="app-main w-full flex-1 px-5 py-8 pb-24 sm:px-8 sm:py-12 lg:px-8 lg:pb-8">
         {isLoading ? (
           <div className="grid gap-4" role="status" aria-label={historyOnly ? "Loading internship history" : "Loading workspace"}>
             <div className="loading-skeleton h-8 w-64 rounded" />
@@ -799,7 +808,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
           </>
         )}
       </main>
-          <footer className="app-footer mx-auto w-full max-w-7xl border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">Private workspace · Sign out on shared devices</footer>
+          <footer className="app-footer app-frame-inner border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">Private workspace · Sign out on shared devices</footer>
         </div>
       </div>
       <MobileBottomNavigation />
@@ -1253,8 +1262,9 @@ function WorkspaceProgress({
               <WeeklyHoursChart data={hoursChartData} targetMinutes={targetMinutes} />
             </Suspense>
             : <div className="workspace-progress__empty-chart">
-              <p>No activity recorded this week.</p>
-              <Link to="/journal">Add a journal activity</Link>
+              <span className="workspace-progress__empty-icon"><Sparkles size={18} aria-hidden="true" /></span>
+              <div><strong>Your week is still a blank page.</strong><p>Capture one thing you worked on or learned to start building your record.</p></div>
+              <Link to="/journal">Write a journal entry <ArrowRight size={14} aria-hidden="true" /></Link>
             </div>}
           {recentActivities.length > 0 && (
             <ul className="workspace-progress__recent mt-4 grid gap-2 pt-3">

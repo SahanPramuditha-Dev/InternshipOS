@@ -64,12 +64,15 @@ export function NotificationPreferencesPage() {
       const client = await getFirebaseClient();
       if (!client || !user) throw new Error("Your session is no longer available.");
       const firestore = await client.getFirestore();
-      const [savedPreferences, profile] = await Promise.all([
-        getNotificationPreferences(firestore, user.uid),
-        getUserProfile(firestore, user.uid)
-      ]);
+      const profile = await queryClient.fetchQuery({
+        queryKey: ["profile", user.uid],
+        queryFn: () => getUserProfile(firestore, user.uid),
+        staleTime: 5 * 60_000
+      });
+      const savedPreferences = await getNotificationPreferences(firestore, user.uid);
       return { preferences: savedPreferences, timezone: profile.timezone };
-    }
+    },
+    staleTime: 5 * 60_000
   });
 
   useEffect(() => {
@@ -116,8 +119,9 @@ export function NotificationPreferencesPage() {
       const client = await getFirebaseClient();
       if (!client) throw new Error("Firebase is not configured.");
       await saveNotificationSettings(await client.getFirestore(), user.uid, preferences, timezone);
-      await queryClient.invalidateQueries({ queryKey: ["notification-preferences", user.uid] });
-      await queryClient.invalidateQueries({ queryKey: ["profile", user.uid] });
+      queryClient.setQueryData(["notification-preferences", user.uid], { preferences, timezone });
+      queryClient.setQueryData(["profile", user.uid], (profile: Awaited<ReturnType<typeof getUserProfile>> | undefined) =>
+        profile ? { ...profile, timezone } : profile);
       setSaved(true);
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : "Notification preferences could not be saved.");
@@ -128,7 +132,7 @@ export function NotificationPreferencesPage() {
 
   if (query.isPending) {
     return (
-      <NotificationPageLayout title="Notification Preferences" area="notifications">
+      <NotificationPageLayout title="Notification Preferences" area="notifications" contentWidth="wide">
         <div className="loading-skeleton mt-6 h-64 rounded-xl" role="status" aria-label="Loading notification preferences" />
       </NotificationPageLayout>
     );
@@ -136,7 +140,7 @@ export function NotificationPreferencesPage() {
 
   if (query.error) {
     return (
-      <NotificationPageLayout title="Notification Preferences" area="notifications">
+      <NotificationPageLayout title="Notification Preferences" area="notifications" contentWidth="wide">
         <div className="mt-6 min-w-0 break-words rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900 [overflow-wrap:anywhere]" role="alert">
           <p className="font-semibold">Preferences could not be loaded</p>
           <p className="mt-1">{query.error instanceof Error ? query.error.message : "Check your connection and try again."}</p>
@@ -147,11 +151,13 @@ export function NotificationPreferencesPage() {
   }
 
   return (
-    <NotificationPageLayout title="Notification Preferences" area="notifications">
-      <p className="page-description mt-2">Choose what InternshipOS may notify you about and when.</p>
-      <form className="mt-6 grid gap-5" onSubmit={(event) => void save(event)}>
-        <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="notification-master-heading">
-          <h2 id="notification-master-heading" className="font-display text-lg font-semibold text-navy">Delivery controls</h2>
+    <NotificationPageLayout title="Notification Preferences" area="notifications" contentWidth="wide">
+      <div className="notification-preferences-intro">
+        <p className="page-description">Choose which updates you receive and set a schedule that works for you.</p>
+      </div>
+      <form className="notification-preferences-form mt-5 grid gap-4" onSubmit={(event) => void save(event)}>
+        <section className="notification-preferences-form__delivery rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="notification-master-heading">
+          <h2 id="notification-master-heading" className="notification-section-title font-display text-lg font-semibold text-navy">Delivery controls</h2>
           <label className="mt-4 flex min-h-12 items-center justify-between gap-4 rounded-xl bg-slate-50 px-4">
             <span>
               <span className="block text-sm font-semibold text-slate-800">Pause optional notifications</span>
@@ -197,17 +203,17 @@ export function NotificationPreferencesPage() {
           </p>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="notification-category-heading">
-          <h2 id="notification-category-heading" className="font-display text-lg font-semibold text-navy">Categories</h2>
+        <section className="notification-preferences-form__categories rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="notification-category-heading">
+          <h2 id="notification-category-heading" className="notification-section-title font-display text-lg font-semibold text-navy">Categories</h2>
           <div className="mt-3 divide-y divide-slate-100">
             {(Object.keys(categoryLabels) as NotificationCategory[]).map((category) => (
               <label className="flex min-h-12 items-center justify-between gap-4 py-2" key={category}>
                 <span className="text-sm text-slate-700">
                   {categoryLabels[category]}
                   {!activeNotificationCategories.has(category) && (
-                    <span className="ml-2 text-xs text-slate-400">Not available yet · no notifications are generated</span>
+                    <span className="notification-category-status">Not available yet · no notifications are generated</span>
                   )}
-                  {category === "system" && <span className="ml-2 text-xs text-slate-400">Required</span>}
+                  {category === "system" && <span className="notification-category-status">Required</span>}
                 </span>
                 <input
                   className="size-4 accent-blue-700"
@@ -224,16 +230,15 @@ export function NotificationPreferencesPage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="schedule-heading">
-          <h2 id="schedule-heading" className="font-display text-lg font-semibold text-navy">Reminder schedule</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-700">
-            In-app reminders cover overdue tasks, active attendance sessions without checkout, missing daily journal entries, and internship lifecycle events. Daily and weekly digest delivery is not implemented.
+        <section className="notification-preferences-form__schedule rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="schedule-heading">
+          <h2 id="schedule-heading" className="notification-section-title font-display text-lg font-semibold text-navy">Reminder schedule</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Set when scheduled in-app reminders should arrive. Quiet hours apply to scheduled reminders; internship lifecycle notifications are immediate.
           </p>
-          <p className="mt-2 text-xs leading-5 text-slate-600">Quiet hours apply to scheduled reminders. Internship lifecycle notifications are immediate; digest settings are disabled and any previously saved schedules will not send.</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm font-medium text-slate-700">
               Timezone
-              <input className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" value={timezone} onChange={(event) => { setTimezone(event.target.value); setSaved(false); }} maxLength={100} required />
+          <input className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" value={timezone} onChange={(event) => { setTimezone(event.target.value); setSaved(false); }} maxLength={100} required />
             </label>
             <label className="grid gap-1.5 text-sm font-medium text-slate-700">
               Preferred reminder time
@@ -273,7 +278,7 @@ export function NotificationPreferencesPage() {
               </div>
             </fieldset>
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="notification-preferences-form__digests mt-4 grid gap-3 sm:grid-cols-2">
             <DigestPreference
               title="Daily digest"
               enabled={preferences.dailyDigest.enabled}
@@ -302,9 +307,9 @@ export function NotificationPreferencesPage() {
           </div>
         </section>
 
-        {saveError && <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{saveError}</p>}
-        {saved && <p className="inline-flex items-center gap-2 rounded-lg bg-teal-50 px-4 py-3 text-sm text-teal-800" role="status"><Check size={16} aria-hidden="true" /> Preferences saved.</p>}
-        <div className="flex justify-end">
+        {saveError && <p className="notification-preferences-form__feedback rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">{saveError}</p>}
+        {saved && <p className="notification-preferences-form__feedback inline-flex items-center gap-2 rounded-lg bg-teal-50 px-4 py-3 text-sm text-teal-800" role="status"><Check size={16} aria-hidden="true" /> Preferences saved.</p>}
+        <div className={`notification-preferences-form__actions flex justify-end ${saved || saveError ? "has-feedback" : ""}`}>
           <button className="min-h-11 rounded-lg bg-accent-action px-5 text-sm font-semibold text-accent-contrast hover:bg-accent-action-hover disabled:opacity-60" type="submit" disabled={saving || !query.data}>
             {saving ? "Saving…" : "Save preferences"}
           </button>

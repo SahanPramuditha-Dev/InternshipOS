@@ -39,7 +39,6 @@ const categoryOptions = [
 ] as const;
 
 const views: CalendarView[] = ["month", "week", "day", "agenda"];
-const hourLabels = Array.from({ length: 16 }, (_, index) => index + 6);
 
 export function CalendarWorkspace({
   userId,
@@ -70,7 +69,8 @@ export function CalendarWorkspace({
       const client = await getFirebaseClient();
       if (!client) throw new Error("Your session is no longer available.");
       return listCalendarSourceData(await client.getFirestore(), userId, internship, range.start, range.end);
-    }
+    },
+    staleTime: 2 * 60_000
   });
   const allItems = useMemo(
     () => calendarQuery.data ? buildCalendarItems(calendarQuery.data, internship, range.start, range.end) : [],
@@ -186,7 +186,7 @@ export function CalendarWorkspace({
   const openCount = items.filter((item) => item.date >= today && item.status !== "done" && item.status !== "completed").length;
 
   return (
-    <section className="calendar-workspace" aria-label="Calendar and schedule">
+    <section className={`calendar-workspace calendar-workspace--${view}`} aria-label="Calendar and schedule">
       <div className="calendar-toolbar">
         <div className="calendar-toolbar__date-controls">
           <div className="calendar-toolbar__nav" role="group" aria-label="Calendar date navigation">
@@ -235,19 +235,19 @@ export function CalendarWorkspace({
           <p>{calendarQuery.error instanceof Error ? calendarQuery.error.message : "Your schedule is temporarily unavailable."}</p>
           <button type="button" onClick={() => void calendarQuery.refetch()}>Retry</button>
         </div>
-      ) : items.length === 0 && view === "agenda" ? (
-        <div className="calendar-state">
+      ) : items.length === 0 && (view === "agenda" || view === "day") ? (
+        <div className={`calendar-state${view === "day" ? " calendar-state--day-empty" : ""}`}>
           <CalendarDays size={24} aria-hidden="true" />
-          <h3>{search || selectedCategories.length !== categoryOptions.length ? "No matching events" : "Your schedule is clear"}</h3>
-          <p>{search || selectedCategories.length !== categoryOptions.length ? "Try changing the search or category filters." : "Deadlines, workdays, and saved events will appear here as they’re added."}</p>
+          <h3>{search || selectedCategories.length !== categoryOptions.length ? "No matching events" : view === "day" ? "Nothing planned for this day" : "Your schedule is clear"}</h3>
+          <p>{search || selectedCategories.length !== categoryOptions.length ? "Try changing the search or category filters." : view === "day" ? "Your day is open. Add a personal event whenever you need to keep something in view." : "Deadlines, workdays, and saved events will appear here as they’re added."}</p>
           <button type="button" onClick={() => openCreate()}><Plus size={15} aria-hidden="true" /> Add an event</button>
         </div>
       ) : view === "month" ? (
         <MonthView days={days} selectedDate={selectedDate} today={today} items={items} onDate={(date) => { setSelectedDate(date); chooseView("day"); }} onEvent={setActiveItem} onMore={(date) => { setSelectedDate(date); chooseView("day"); }} onCreate={openCreate} />
       ) : view === "agenda" ? (
-        <AgendaView items={items} today={today} onEvent={setActiveItem} onCreate={openCreate} />
+        <AgendaView items={items} today={today} onEvent={setActiveItem} onCreate={openCreate} onJumpToToday={() => setSelectedDate(today)} />
       ) : (
-        <TimeGridView view={view} days={days} today={today} items={items} onEvent={setActiveItem} onCreate={openCreate} onSelectDate={(date) => { setSelectedDate(date); chooseView("day"); }} />
+        <TimeGridView view={view} days={days} today={today} items={items} workdays={internship.scheduledWeekdays} workStart={internship.startTime} workEnd={internship.endTime} onEvent={setActiveItem} onCreate={openCreate} onSelectDate={(date) => { setSelectedDate(date); chooseView("day"); }} />
       )}
 
       {activeItem && <EventDetails
@@ -300,8 +300,8 @@ function MonthView({
         {days.map((date) => {
           const dateItems = items.filter((item) => item.date === date);
           const outsideMonth = date.slice(0, 7) !== selectedDate.slice(0, 7);
-          return <div key={date} role="gridcell" className={`calendar-month__day${outsideMonth ? " is-outside" : ""}${date === today ? " is-today" : ""}`}>
-            <button type="button" className="calendar-month__date" aria-label={`${formatDay(date)}${date === today ? ", today" : ""}`} onClick={() => onDate(date)}>{Number(date.slice(8, 10))}</button>
+          return <div key={date} role="gridcell" className={`calendar-month__day${outsideMonth ? " is-outside" : ""}${date === today ? " is-today" : ""}${date === selectedDate ? " is-selected" : ""}`}>
+            <button type="button" className="calendar-month__date" aria-label={`${formatDay(date)}${date === today ? ", today" : ""}${date === selectedDate ? ", selected" : ""}`} onClick={() => onDate(date)}>{Number(date.slice(8, 10))}</button>
             <button type="button" className="calendar-month__quick-add" aria-label={`Add event on ${formatDay(date)}`} onClick={() => onCreate(date)}><Plus size={13} aria-hidden="true" /></button>
             <div className="calendar-month__items">
               {dateItems.slice(0, 2).map((item) => <EventPill key={item.id} item={item} onClick={() => onEvent(item)} compact />)}
@@ -319,6 +319,9 @@ function TimeGridView({
   days,
   today,
   items,
+  workdays,
+  workStart,
+  workEnd,
   onEvent,
   onCreate,
   onSelectDate
@@ -327,15 +330,21 @@ function TimeGridView({
   days: string[];
   today: string;
   items: CalendarItem[];
+  workdays: number[];
+  workStart: string;
+  workEnd: string;
   onEvent: (item: CalendarItem) => void;
   onCreate: (date: string) => void;
   onSelectDate: (date: string) => void;
 }) {
+  const timeRange = getVisibleHourRange(items, workStart, workEnd);
+  const hourLabels = Array.from({ length: timeRange.end - timeRange.start }, (_, index) => index + timeRange.start);
+  const rowCount = hourLabels.length;
   return (
     <div className={`calendar-time-scroll${view === "day" ? " is-day-view" : ""}`} role="region" aria-label={`${view} schedule`} tabIndex={0}>
-      <div className="calendar-time-grid" style={{ gridTemplateColumns: `54px repeat(${days.length}, minmax(124px, 1fr))` }}>
+      <div className="calendar-time-grid" style={{ gridTemplateColumns: `54px repeat(${days.length}, minmax(124px, 1fr))`, gridTemplateRows: `3.2rem auto repeat(${rowCount}, 54px)` }}>
         <div className="calendar-time-grid__corner" />
-        {days.map((date) => <div className={`calendar-time-grid__day-heading${date === today ? " is-today" : ""}`} key={`head-${date}`}>
+        {days.map((date) => <div className={`calendar-time-grid__day-heading${date === today ? " is-today" : ""}${isWorkday(date, workdays) ? "" : " is-non-working"}`} key={`head-${date}`}>
           <button type="button" className="calendar-time-grid__select-day" aria-label={`View ${formatDay(date)}`} onClick={() => onSelectDate(date)}>
             <span>{new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00.000Z`))}</span>
             <strong>{Number(date.slice(8, 10))}</strong>
@@ -343,26 +352,28 @@ function TimeGridView({
           <button type="button" className="calendar-time-grid__add" aria-label={`Add event on ${formatDay(date)}`} onClick={() => onCreate(date)}><Plus size={13} aria-hidden="true" /></button>
         </div>)}
         <div className="calendar-time-grid__all-day-label">All day</div>
-        {days.map((date) => <div className="calendar-time-grid__all-day" key={`all-${date}`}>
+        {days.map((date) => <div className={`calendar-time-grid__all-day${isWorkday(date, workdays) ? "" : " is-non-working"}`} key={`all-${date}`}>
           {items.filter((item) => item.date === date && item.allDay).map((item) => <EventPill key={item.id} item={item} onClick={() => onEvent(item)} compact />)}
         </div>)}
         {hourLabels.map((hour) => <div className="calendar-time-grid__hour-label" key={`hour-${hour}`}>{formatHour(hour)}</div>)}
-        {days.map((date) => <div className="calendar-time-grid__day" key={`day-${date}`} style={{ gridRow: `3 / span ${hourLabels.length}` }}>
+        {days.map((date) => <div className={`calendar-time-grid__day${isWorkday(date, workdays) ? "" : " is-non-working"}`} key={`day-${date}`} style={{ gridRow: `3 / span ${rowCount}`, minHeight: `${rowCount * 54}px` }}>
           {items.filter((item) => item.date === date && !item.allDay && item.startTime).map((item) => {
             const startHour = Number(item.startTime.slice(0, 2));
             const startMinute = Number(item.startTime.slice(3, 5));
             const endHour = Number(item.endTime.slice(0, 2));
             const endMinute = Number(item.endTime.slice(3, 5));
-            const startRow = Math.max(1, Math.min(hourLabels.length, startHour - 6 + (startMinute >= 30 ? 1 : 0)));
-            const duration = Math.max(1, Math.ceil((endHour * 60 + endMinute - startHour * 60 - startMinute) / 60));
+            const rawTop = startHour * 60 + startMinute - timeRange.start * 60;
+            const rawBottom = endHour * 60 + endMinute - timeRange.start * 60;
+            const top = Math.max(0, rawTop);
+            const bottom = Math.min(rowCount * 60, Math.max(rawBottom, rawTop + 60));
             return <button key={item.id} type="button" className={`calendar-timed-event category-${item.category}`} style={{
-              top: `${Math.max(0, (startHour - 6 + startMinute / 60) * 54)}px`,
-              height: `${Math.max(1, Math.min(duration, hourLabels.length - startRow + 1)) * 54 - 4}px`
+              top: `${top * .9}px`,
+              height: `${Math.max(50, (bottom - top) * .9 - 4)}px`
             }} onClick={() => onEvent(item)}>
               <strong>{item.title}</strong><span>{item.startTime}–{item.endTime}</span>
             </button>;
           })}
-          {hourLabels.map((hour) => <div className="calendar-time-grid__slot" style={{ top: `${(hour - 6) * 54}px` }} key={`${date}-${hour}`} aria-hidden="true" />)}
+          {hourLabels.map((hour, index) => <div className="calendar-time-grid__slot" style={{ top: `${index * 54}px` }} key={`${date}-${hour}`} aria-hidden="true" />)}
         </div>)}
       </div>
     </div>
@@ -373,13 +384,16 @@ function AgendaView({
   items,
   today,
   onEvent,
-  onCreate
+  onCreate,
+  onJumpToToday
 }: {
   items: CalendarItem[];
   today: string;
   onEvent: (item: CalendarItem) => void;
   onCreate: (date: string) => void;
+  onJumpToToday: () => void;
 }) {
+  const [showAllLater, setShowAllLater] = useState(false);
   const grouped = new Map<string, CalendarItem[]>();
   for (const item of items) {
     const key = item.date === today ? "Today"
@@ -388,17 +402,32 @@ function AgendaView({
           : item.date <= addDays(today, 14) ? "Next week" : "Later";
     grouped.set(key, [...(grouped.get(key) ?? []), item]);
   }
-  return <div className="calendar-agenda">
-    {[...grouped].map(([label, group]) => <section key={label} className="calendar-agenda__group">
-      <h3>{label}<span>{group.length}</span></h3>
-      {group.map((item) => <AgendaItem key={item.id} item={item} onClick={() => onEvent(item)} />)}
-    </section>)}
-    <button className="calendar-agenda__quick-add" type="button" onClick={() => onCreate(items[items.length - 1]?.date ?? today)}><Plus size={15} aria-hidden="true" /> Add an event</button>
-  </div>;
+  const todayCount = items.filter((item) => item.date === today).length;
+  const order = ["Today", "Tomorrow", "This week", "Next week", "Later"];
+  return <>
+    <div className="calendar-agenda__today">
+      <span className="calendar-agenda__today-mark" aria-hidden="true" />
+      <div><small>TODAY</small><strong>{formatDay(today)}</strong><span>{todayCount ? `${todayCount} ${todayCount === 1 ? "item" : "items"} on your schedule` : "No events scheduled"}</span></div>
+      <button type="button" onClick={onJumpToToday}>Jump to today <ArrowRight size={13} aria-hidden="true" /></button>
+    </div>
+    <div className="calendar-agenda">
+      {order.flatMap((label) => {
+        const group = grouped.get(label);
+        if (!group?.length) return [];
+        const visibleItems = label === "Later" && !showAllLater ? group.slice(0, 5) : group;
+        return [<section key={label} className={`calendar-agenda__group${label === "Tomorrow" ? " is-next" : ""}`}>
+          <h3>{label}<span>{group.length}</span></h3>
+          {visibleItems.map((item) => <AgendaItem key={item.id} item={item} onClick={() => onEvent(item)} />)}
+          {label === "Later" && group.length > 5 && <button className="calendar-agenda__more" type="button" aria-expanded={showAllLater} onClick={() => setShowAllLater((shown) => !shown)}>{showAllLater ? "Show fewer" : `Show ${group.length - 5} more`}<ArrowRight size={12} aria-hidden="true" /></button>}
+        </section>];
+      })}
+      <button className="calendar-agenda__quick-add" type="button" onClick={() => onCreate(items[items.length - 1]?.date ?? today)}><Plus size={15} aria-hidden="true" /> Add an event</button>
+    </div>
+  </>;
 }
 
 function AgendaItem({ item, onClick }: { item: CalendarItem; onClick: () => void }) {
-  return <button type="button" className="calendar-agenda__item" onClick={onClick}>
+  return <button type="button" className={`calendar-agenda__item category-${item.category}`} onClick={onClick}>
     <time>{formatDay(item.date)}<span>{item.allDay ? "All day" : `${item.startTime}–${item.endTime}`}</span></time>
     <CategoryDot category={item.category} />
     <span className="calendar-agenda__text"><strong>{item.title}</strong><small>{categoryLabel(item.category)}{item.description ? ` · ${item.description}` : ""}</small></span>
@@ -537,6 +566,26 @@ function formatHour(hour: number): string {
   return `${String(hour % 12 || 12).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
 }
 
+function getVisibleHourRange(items: CalendarItem[], workStart: string, workEnd: string): { start: number; end: number } {
+  const startTimes = [timeToMinutes(workStart), ...items.filter((item) => !item.allDay && item.startTime).map((item) => timeToMinutes(item.startTime))].filter((value): value is number => value !== null);
+  const endTimes = [timeToMinutes(workEnd), ...items.filter((item) => !item.allDay && item.endTime).map((item) => timeToMinutes(item.endTime))].filter((value): value is number => value !== null);
+  const start = Math.max(0, Math.floor((Math.min(8 * 60, ...startTimes) - 60) / 60));
+  const end = Math.min(24, Math.ceil((Math.max(18 * 60, ...endTimes) + 60) / 60));
+  return { start, end: Math.max(start + 1, end) };
+}
+
+function timeToMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  return hour <= 23 && minute <= 59 ? hour * 60 + minute : null;
+}
+
+function isWorkday(date: string, workdays: number[]): boolean {
+  return workdays.includes(new Date(`${date}T00:00:00.000Z`).getUTCDay());
+}
+
 function addDays(date: string, count: number): string {
   const shifted = new Date(`${date}T00:00:00.000Z`);
   shifted.setUTCDate(shifted.getUTCDate() + count);
@@ -545,7 +594,8 @@ function addDays(date: string, count: number): string {
 
 function readPreferredView(userId: string): CalendarView {
   const value = window.localStorage.getItem(`internshipos.calendar.view.${userId}`);
-  return value === "week" || value === "day" || value === "agenda" ? value : "month";
+  if (value === "month" || value === "week" || value === "day" || value === "agenda") return value;
+  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches ? "agenda" : "month";
 }
 
 function internshipDefaultTime(which: "start" | "end"): string {

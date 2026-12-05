@@ -183,9 +183,16 @@ export function PrivacyDataPage() {
   const acceptances = privacyQuery.data?.acceptances ?? [];
 
   return (
-    <NotificationPageLayout title="Privacy & Data" contentWidth="narrow" area="account">
+    <NotificationPageLayout title="Privacy & Data" area="account" contentWidth="wide">
       <div className="privacy-data-page">
-        <p className="page-description mt-2">Review your account information, legal acknowledgements, export and deletion options.</p>
+        <p className="page-description mt-2">Review your account information, accepted policies, and the data you can export or remove.</p>
+        <nav className="privacy-data-page__jump" aria-label="Privacy and data sections">
+          <a href="#personal-information-heading">Your information</a>
+          <a href="#export-heading">Export data</a>
+          <a href="#reset-heading">Reset workspace</a>
+          <a href="#internship-deletion-heading">Delete an internship</a>
+          <a href="#deletion-heading">Delete account</a>
+        </nav>
 
         {privacyQuery.isLoading ? (
           <p className="mt-8 rounded-xl border border-slate-200 bg-white p-5 text-sm" role="status">Loading your privacy information…</p>
@@ -195,7 +202,8 @@ export function PrivacyDataPage() {
           </p>
         ) : (
           <>
-            <section className="mt-7 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="personal-information-heading">
+            <div className="privacy-data-page__overview-grid">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="personal-information-heading">
               <h2 id="personal-information-heading" className="font-display text-lg font-semibold text-navy">Personal information</h2>
               <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
                 <div><dt className="font-medium text-slate-500">Name</dt><dd className="mt-1 text-slate-800">{profile?.displayName}</dd></div>
@@ -204,7 +212,7 @@ export function PrivacyDataPage() {
               </dl>
             </section>
 
-            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="legal-history-heading">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="legal-history-heading">
               <h2 id="legal-history-heading" className="font-display text-lg font-semibold text-navy">Accepted legal versions</h2>
               {acceptances.length ? (
                 <ul className="mt-4 grid gap-3">
@@ -227,7 +235,7 @@ export function PrivacyDataPage() {
               )}
             </section>
 
-            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="privacy-controls-heading">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="privacy-controls-heading">
               <div className="flex items-start gap-3">
                 <ShieldCheck className="mt-1 shrink-0 text-slate-700" size={19} aria-hidden="true" />
                 <div>
@@ -238,7 +246,9 @@ export function PrivacyDataPage() {
               </div>
             </section>
 
-            <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="export-heading">
+            </div>
+
+            <section className="privacy-data-page__export rounded-2xl border border-slate-200 bg-white p-5 sm:p-7" aria-labelledby="export-heading">
               <h2 id="export-heading" className="font-display text-lg font-semibold text-navy">Export your information</h2>
               <p className="mt-2 text-sm leading-6 text-slate-600">Choose a format and the sections to include. Internship records are included as context whenever internship data is selected.</p>
               <label className="mt-4 grid max-w-xs gap-1 text-sm font-medium text-slate-700">
@@ -252,7 +262,7 @@ export function PrivacyDataPage() {
                   <option value="csv">CSV (one field per row)</option>
                 </select>
               </label>
-              <fieldset className="mt-4 grid gap-2 sm:grid-cols-2" aria-label="Export data sections">
+              <fieldset className="privacy-data-page__export-options mt-4 grid gap-2" aria-label="Export data sections">
                 {accountExportSections.map((section) => (
                   <label className="flex items-start gap-2 text-sm text-slate-700" key={section.id}>
                     <input
@@ -278,7 +288,9 @@ export function PrivacyDataPage() {
               {exportError && <p className="mt-3 text-sm text-rose-800" role="alert">{exportError}</p>}
             </section>
 
-            <section className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-5 sm:p-7" aria-labelledby="reset-heading">
+            <div className="privacy-data-page__danger-zone" aria-labelledby="data-actions-heading">
+              <div className="privacy-data-page__danger-intro"><p>DATA &amp; ACCOUNT</p><h2 id="data-actions-heading">Manage or remove your data</h2><span>These actions can permanently remove records. Review what each one affects before continuing.</span></div>
+            <section className="privacy-data-page__reset rounded-2xl border border-amber-300 bg-amber-50 p-5 sm:p-7" aria-labelledby="reset-heading">
               <h2 id="reset-heading" className="font-display text-lg font-semibold text-amber-950">Reset workspace data</h2>
               <p className="mt-2 text-sm leading-6 text-amber-950">
                 Permanently remove all internships and their records, notifications, notification preferences, and uploaded internship files.
@@ -319,7 +331,7 @@ export function PrivacyDataPage() {
               </form>
             </section>
 
-            <section className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-5 sm:p-7" aria-labelledby="internship-deletion-heading">
+            <section className="privacy-data-page__delete-internship rounded-2xl border border-rose-200 bg-rose-50 p-5 sm:p-7" aria-labelledby="internship-deletion-heading">
               <h2 id="internship-deletion-heading" className="font-display text-lg font-semibold text-rose-900">Delete one internship and its data</h2>
               <p className="mt-2 text-sm leading-6 text-rose-900">
                 This removes the selected internship and its nested records and evidence files. Your profile and other internships are retained.
@@ -375,7 +387,7 @@ export function PrivacyDataPage() {
               </form>
             </section>
 
-            <section className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 p-5 sm:p-7" aria-labelledby="deletion-heading">
+            <section className="privacy-data-page__delete-account rounded-2xl border border-rose-200 bg-rose-50 p-5 sm:p-7" aria-labelledby="deletion-heading">
               <div className="flex items-start gap-3">
                 <Trash2 className="mt-1 shrink-0 text-rose-700" size={19} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
@@ -400,6 +412,7 @@ export function PrivacyDataPage() {
                 </div>
               </div>
             </section>
+            </div>
           </>
         )}
       </div>

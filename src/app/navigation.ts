@@ -8,6 +8,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   ListTodo,
+  Settings,
   Target,
   Trophy
 } from "lucide-react";
@@ -24,7 +25,8 @@ export const appNavigation = [
   { to: "/reports", label: "Reports", Icon: BarChart3 },
   { to: "/knowledge", label: "Knowledge Vault", Icon: BookOpen },
   { to: "/achievements", label: "Achievements", Icon: Trophy },
-  { to: "/notifications", label: "Notifications", Icon: Bell }
+  { to: "/notifications", label: "Notifications", Icon: Bell },
+  { to: "/settings", label: "Settings", Icon: Settings }
 ] as const;
 
 export function isAppNavigationActive(pathname: string, to: string): boolean {
@@ -33,6 +35,9 @@ export function isAppNavigationActive(pathname: string, to: string): boolean {
   }
   if (to === "/notifications") {
     return pathname === to || pathname === "/settings/notifications";
+  }
+  if (to === "/settings") {
+    return pathname === to || pathname === "/settings/privacy";
   }
   return pathname === to;
 }

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
-import { ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCircle2, Clock3, GraduationCap, ListChecks, Pencil, Plus, Target, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCircle2, Clock3, GraduationCap, ListChecks, Pencil, Plus, Sparkles, Target, Users } from "lucide-react";
 import { AppSelect } from "../../app/AppSelect";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import {
@@ -347,7 +347,7 @@ export function InternshipWorkspace({
             className="internship-workspace__journey-ring"
             role="img"
             aria-label={`${timeProgress}% of internship calendar duration elapsed`}
-            style={{ background: `conic-gradient(#f5f5f5 ${timeProgress}%, rgba(245, 245, 245, 0.2) ${timeProgress}% 100%)` }}
+            style={{ "--journey-target": `${timeProgress}%` } as CSSProperties}
           >
             <span>{timeProgress}%</span>
           </div>
@@ -412,7 +412,9 @@ export function InternshipWorkspace({
             totalDays={calendarDays}
             records={records}
             summary={summary}
+            today={todayDate}
             onAddObjective={() => { setTab("objectives"); setFormCollection("objectives"); setEditing(null); }}
+            onAddMilestone={() => { setTab("timeline"); setFormCollection("milestones"); setEditing(null); }}
           />}
           {tab === "objectives" && <RecordPanel
             title="Internship objectives"
@@ -560,7 +562,7 @@ export function InternshipWorkspace({
 }
 
 function OverviewPanel({
-  internship, actualCompletionDate, progress, elapsedDays, totalDays, records, summary, onAddObjective
+  internship, actualCompletionDate, progress, elapsedDays, totalDays, records, summary, today, onAddObjective, onAddMilestone
 }: {
   internship: Internship;
   actualCompletionDate: string | null;
@@ -569,24 +571,66 @@ function OverviewPanel({
   totalDays: number;
   records: WorkspaceRecords;
   summary?: WorkspaceSummary;
+  today: string;
   onAddObjective: () => void;
+  onAddMilestone: () => void;
 }) {
   const activities = summary?.activities ?? [];
   const tasks = summary?.tasks ?? [];
   const completedTasks = tasks.filter((task) => task.status === "done").length;
   const completedObjectives = records.objectives.filter((item) => item.status === "completed").length;
+  const upcomingMilestones = records.milestones.filter((milestone) => milestone.date >= today).sort((left, right) => left.date.localeCompare(right.date)).slice(0, 3);
   const latestActivity = [...activities].sort((a, b) => b.workDate.localeCompare(a.workDate)).slice(0, 3);
   const latestLog = summary?.logs.at(-1);
+  const weekNumber = Math.max(1, Math.ceil(elapsedDays / 7));
+  const overviewMessage = internship.status === "completed"
+    ? "Your placement story, all in one place."
+    : internship.status === "notStarted" || elapsedDays === 0
+      ? "Your next chapter is getting ready."
+      : internship.status === "cancelled" ? "Your placement record is here when you need it."
+        : internship.status === "archived" ? "A record of the work you’ve done."
+          : `Week ${weekNumber} is underway.`;
   return (
-    <div className="grid gap-6">
+    <div className="internship-workspace__overview">
+      <section className="internship-workspace__welcome">
+        <span className="internship-workspace__welcome-icon"><Sparkles size={17} aria-hidden="true" /></span>
+        <div>
+          <p className="internship-workspace__welcome-kicker">YOUR PROGRESS, AT A GLANCE</p>
+          <h3>{overviewMessage}</h3>
+          <p>Keep your work, learning, and reflections connected as you go.</p>
+        </div>
+        {!activities.length && internship.status !== "completed" && <Link to="/journal" className="internship-workspace__welcome-action">Log your first update <ArrowRight size={15} aria-hidden="true" /></Link>}
+      </section>
       <div className="internship-workspace__metrics">
         <Metric icon={<CalendarDays size={16} aria-hidden="true" />} label="Time elapsed" value={`${elapsedDays} / ${totalDays} days`} note={`${progress}% of calendar duration`} />
         <Metric icon={<Clock3 size={16} aria-hidden="true" />} label="Work hours" value={activities.length ? formatDuration(activities) : "—"} note={activities.length ? "Saved activity intervals · last 7 days" : "No activity intervals in this period"} />
         <Metric icon={<ListChecks size={16} aria-hidden="true" />} label="Tasks completed" value={summary ? `${completedTasks} / ${tasks.length}` : "—"} note={tasks.length >= 100 ? "100 loaded · more may exist" : "From saved internship tasks"} />
-        <Metric icon={<Target size={16} aria-hidden="true" />} label="Objectives" value={`${completedObjectives} / ${records.objectives.length}`} note="Completed objectives · total defined" />
-        <Metric icon={<CheckCircle2 size={16} aria-hidden="true" />} label="Attendance" value={summary ? `${summary.attendanceDays.length}` : "—"} note="Saved day records · recent 7 days" />
-        <Metric icon={<GraduationCap size={16} aria-hidden="true" />} label="Skills tracked" value={`${records.skills.length}`} note="Actual skill records for this internship" />
       </div>
+      <details className="internship-workspace__secondary-metrics">
+        <summary>More placement metrics <span>{completedObjectives} objectives · {records.skills.length} skills</span></summary>
+        <div className="internship-workspace__metrics">
+          <Metric icon={<Target size={16} aria-hidden="true" />} label="Objectives" value={`${completedObjectives} / ${records.objectives.length}`} note="Completed objectives · total defined" />
+          <Metric icon={<CheckCircle2 size={16} aria-hidden="true" />} label="Attendance" value={summary ? `${summary.attendanceDays.length}` : "—"} note="Saved day records · recent 7 days" />
+          <Metric icon={<GraduationCap size={16} aria-hidden="true" />} label="Skills tracked" value={`${records.skills.length}`} note="Actual skill records for this internship" />
+        </div>
+      </details>
+      <section className="internship-workspace__milestones" aria-labelledby="internship-up-next-title">
+        <div className="internship-workspace__milestones-heading">
+          <div><p>LOOKING AHEAD</p><h3 id="internship-up-next-title">Up next</h3></div>
+          <span>{upcomingMilestones.length ? `${upcomingMilestones.length} upcoming` : "Your next step"}</span>
+        </div>
+        {upcomingMilestones.length ? <ol className="internship-workspace__milestone-list">
+          {upcomingMilestones.map((milestone, index) => <li key={milestone.id} className="internship-workspace__milestone" style={{ "--milestone-order": index } as CSSProperties}>
+            <span className="internship-workspace__milestone-marker" aria-hidden="true"><span /></span>
+            <span className="internship-workspace__milestone-date">{formatDate(milestone.date)}</span>
+            <strong>{milestone.title}</strong>
+            <small>{milestone.type}</small>
+          </li>)}
+        </ol> : <div className="internship-workspace__milestones-empty">
+          <span>No milestones added yet. Add a review, project checkpoint, or goal date to make the next step visible.</span>
+          <button type="button" onClick={onAddMilestone}><Plus size={14} aria-hidden="true" /> Add a milestone</button>
+        </div>}
+      </section>
       <div className="internship-workspace__overview-grid">
         <section>
           <SectionHeading title="Placement details" />

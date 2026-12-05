@@ -155,15 +155,16 @@ export function CoreScreensPreview() {
       </a>
       <div className="flex min-h-screen">
         <aside className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-60"}`}>
-          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
-            <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
+          <div className={`app-sidebar__brand-row flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "is-collapsed" : "justify-between px-3"}`}>
+            {!sidebarCollapsed && <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label="InternshipOS home">
               <img className="size-8 shrink-0" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
-              {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
-            </a>
+              <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>
+            </a>}
             <button
-              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
+              className="sidebar-collapse-toggle grid size-9 shrink-0 place-items-center rounded-lg border border-transparent text-slate-600 transition-[background,color,border,box-shadow,transform] duration-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               type="button"
               aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!sidebarCollapsed}
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
             >

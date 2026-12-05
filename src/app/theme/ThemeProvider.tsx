@@ -105,6 +105,28 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     const nextTheme = resolveTheme(nextPreference, systemPrefersDark());
     const applyPreference = () => {
       setPreferenceState(nextPreference);
+      const root = document.documentElement;
+      const reducedMotion = typeof window.matchMedia === "function"
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const supportsRipple = typeof root.animate === "function"
+        && typeof document.startViewTransition === "function"
+        && !reducedMotion;
+      if (supportsRipple) {
+        const transition = document.startViewTransition(() => applyResolvedTheme(nextPreference, nextTheme));
+        void transition.ready.then(() => {
+          const x = Number(root.dataset.themeRippleX ?? window.innerWidth / 2);
+          const y = Number(root.dataset.themeRippleY ?? window.innerHeight / 2);
+          const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+          root.animate(
+            { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+            { duration: 420, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)", pseudoElement: "::view-transition-new(root)" }
+          );
+        }).catch(() => undefined).finally(() => {
+          delete root.dataset.themeRippleX;
+          delete root.dataset.themeRippleY;
+        });
+        return;
+      }
       applyResolvedTheme(nextPreference, nextTheme);
     };
     applyPreference();

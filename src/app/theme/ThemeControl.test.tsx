@@ -1,67 +1,43 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeControl } from "./ThemeControl";
 
 const mocks = vi.hoisted(() => ({ setPreference: vi.fn() }));
+let preference: "light" | "dark" | "system" = "light";
 
 vi.mock("./ThemeProvider", () => ({
-  useTheme: () => ({ preference: "light", setPreference: mocks.setPreference, syncError: null })
+  useTheme: () => ({ preference, setPreference: mocks.setPreference, syncError: null })
 }));
 
 describe("ThemeControl", () => {
-  beforeEach(() => mocks.setPreference.mockClear());
+  beforeEach(() => {
+    preference = "light";
+    mocks.setPreference.mockClear();
+  });
   afterEach(cleanup);
 
-  it("shows one appearance trigger with all theme preferences", () => {
+  it("shows the active theme in a single sun and moon switch", () => {
     render(<ThemeControl />);
 
-    const trigger = screen.getByRole("button", { name: "Appearance: Light" });
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(trigger);
-
-    const options = screen.getByRole("group", { name: "Choose appearance" });
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(within(options).getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(options).getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "false");
-    expect(within(options).getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("switch", { name: "Dark mode" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByRole("group", { name: "Color theme" })).not.toBeInTheDocument();
   });
 
-  it("applies the selected preference and closes the options", () => {
+  it("toggles directly to dark mode", () => {
     render(<ThemeControl />);
 
-    const trigger = screen.getByRole("button", { name: "Appearance: Light" });
-    fireEvent.click(trigger);
-    fireEvent.click(within(screen.getByRole("group", { name: "Choose appearance" })).getByRole("button", { name: "Dark" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Dark mode" }));
 
     expect(mocks.setPreference).toHaveBeenCalledWith("dark");
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger).toHaveFocus();
-    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toHaveAttribute("hidden");
   });
 
-  it("closes on Escape and returns focus to the trigger", () => {
+  it("toggles directly to light mode when dark mode is active", () => {
+    preference = "dark";
     render(<ThemeControl />);
-    const trigger = screen.getByRole("button", { name: "Appearance: Light" });
-    fireEvent.click(trigger);
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("switch", { name: "Dark mode" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("switch", { name: "Dark mode" }));
 
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger).toHaveFocus();
-  });
-
-  it("closes when clicking outside the appearance menu", () => {
-    render(
-      <>
-        <ThemeControl />
-        <button type="button">Outside</button>
-      </>
-    );
-    const trigger = screen.getByRole("button", { name: "Appearance: Light" });
-    fireEvent.click(trigger);
-
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }));
-
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(mocks.setPreference).toHaveBeenCalledWith("light");
   });
 });

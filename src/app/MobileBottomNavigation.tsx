@@ -18,6 +18,7 @@ const moreLinks = [
   getAppNavigationItem("/notifications"),
   { to: "/settings/notifications", label: "Notification preferences", Icon: Settings2 },
   { to: "/settings/privacy", label: "Privacy & data", Icon: ShieldCheck },
+  getAppNavigationItem("/settings"),
   getAppNavigationItem("/reports"),
   getAppNavigationItem("/knowledge"),
   getAppNavigationItem("/achievements")

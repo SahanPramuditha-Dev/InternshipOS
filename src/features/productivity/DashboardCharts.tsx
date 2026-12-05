@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Bar,
@@ -26,6 +27,7 @@ export interface TaskTrendDatum {
 export function CumulativeHoursChart({ data }: { data: CumulativeHoursDatum[] }) {
   const navigate = useNavigate();
   const compactAxis = data.length > 10;
+  const reduceMotion = usePrefersReducedMotion();
 
   return (
     <>
@@ -43,8 +45,8 @@ export function CumulativeHoursChart({ data }: { data: CumulativeHoursDatum[] })
               formatter={(value, name) => [formatDuration(Number(value)), name]}
               contentStyle={tooltipStyle}
             />
-            <Line type="monotone" dataKey="actualMinutes" name="Actual logged" stroke="var(--accent)" strokeWidth={3} dot={{ r: 3, fill: "var(--surface)", stroke: "var(--accent)", strokeWidth: 2 }} activeDot={{ r: 5, fill: "var(--accent)" }} />
-            <Line type="monotone" dataKey="expectedMinutes" name="Scheduled" stroke="var(--chart-target)" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
+            <Line type="monotone" dataKey="actualMinutes" name="Actual logged" stroke="var(--accent)" strokeWidth={3} dot={{ r: 3, fill: "var(--surface)", stroke: "var(--accent)", strokeWidth: 2 }} activeDot={{ r: 5, fill: "var(--accent)" }} isAnimationActive={!reduceMotion} animationDuration={720} />
+            <Line type="monotone" dataKey="expectedMinutes" name="Scheduled" stroke="var(--chart-target)" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} isAnimationActive={!reduceMotion} animationDuration={720} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -65,6 +67,7 @@ export function CumulativeHoursChart({ data }: { data: CumulativeHoursDatum[] })
 export function WeeklyHoursChart({ data, targetMinutes }: { data: HoursChartDatum[]; targetMinutes: number }) {
   const navigate = useNavigate();
   const compactAxis = data.length > 10;
+  const reduceMotion = usePrefersReducedMotion();
   return (
     <>
       <div className="dashboard-chart" role="img" aria-label="Recorded work time by day. Select a bar to open that day's journal.">
@@ -82,7 +85,7 @@ export function WeeklyHoursChart({ data, targetMinutes }: { data: HoursChartDatu
               formatter={(value) => [formatDuration(Number(value)), "Recorded time"]}
               contentStyle={tooltipStyle}
             />
-            <Bar dataKey="minutes" name="Recorded time" fill="var(--accent)" radius={[5, 5, 0, 0]} maxBarSize={38} />
+            <Bar dataKey="minutes" name="Recorded time" fill="var(--accent)" radius={[5, 5, 0, 0]} maxBarSize={38} isAnimationActive={!reduceMotion} animationDuration={720} />
             {targetMinutes > 0 && <ReferenceLine y={targetMinutes} stroke="var(--chart-target)" strokeWidth={1.5} strokeDasharray="5 4" />}
           </BarChart>
         </ResponsiveContainer>
@@ -104,6 +107,7 @@ export function WeeklyHoursChart({ data, targetMinutes }: { data: HoursChartDatu
 export function TaskTrendChart({ data }: { data: TaskTrendDatum[] }) {
   const navigate = useNavigate();
   const compactAxis = data.length > 10;
+  const reduceMotion = usePrefersReducedMotion();
   return (
     <>
       <div className="dashboard-chart" role="img" aria-label="Tasks marked complete by date">
@@ -120,7 +124,7 @@ export function TaskTrendChart({ data }: { data: TaskTrendDatum[] }) {
               formatter={(value) => [Number(value), "Tasks completed"]}
               contentStyle={tooltipStyle}
             />
-            <Line type="monotone" dataKey="completed" name="Tasks completed" stroke="var(--accent)" strokeWidth={3} dot={{ r: 3.5, fill: "var(--surface)", stroke: "var(--accent)", strokeWidth: 2 }} activeDot={{ r: 5, fill: "var(--accent)" }} />
+            <Line type="monotone" dataKey="completed" name="Tasks completed" stroke="var(--accent)" strokeWidth={3} dot={{ r: 3.5, fill: "var(--surface)", stroke: "var(--accent)", strokeWidth: 2 }} activeDot={{ r: 5, fill: "var(--accent)" }} isAnimationActive={!reduceMotion} animationDuration={720} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -145,6 +149,19 @@ const tooltipStyle = {
   fontSize: 11,
   boxShadow: "0 8px 24px rgb(0 0 0 / 10%)"
 };
+
+function usePrefersReducedMotion(): boolean {
+  const [reducedMotion, setReducedMotion] = useState(() => typeof window !== "undefined"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => setReducedMotion(mediaQuery.matches);
+    updatePreference();
+    mediaQuery.addEventListener("change", updatePreference);
+    return () => mediaQuery.removeEventListener("change", updatePreference);
+  }, []);
+  return reducedMotion;
+}
 
 function formatAxisDate(value: string, compact = false): string {
   const date = new Date(`${value}T00:00:00.000Z`);

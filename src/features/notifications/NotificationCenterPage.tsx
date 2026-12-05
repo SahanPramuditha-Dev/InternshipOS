@@ -58,7 +58,8 @@ export function NotificationCenterPage() {
       const client = await getFirebaseClient();
       if (!client || !user) throw new Error("Your session is no longer available.");
       return getUserProfile(await client.getFirestore(), user.uid);
-    }
+    },
+    staleTime: 5 * 60_000
   });
   const timezone = profileQuery.data?.timezone;
 
@@ -66,6 +67,7 @@ export function NotificationCenterPage() {
     queryKey: ["notifications", user?.uid, filter],
     enabled: Boolean(user),
     initialPageParam: null as QueryDocumentSnapshot | null,
+    staleTime: 30_000,
     queryFn: async ({ pageParam }) => {
       const client = await getFirebaseClient();
       if (!client || !user) throw new Error("Your session is no longer available.");
@@ -150,7 +152,7 @@ export function NotificationCenterPage() {
   }
 
   return (
-    <NotificationPageLayout title="Notification Center" area="notifications">
+    <NotificationPageLayout title="Notification Center" area="notifications" contentWidth="wide">
       <p className="page-description mt-2">Your private, in-app updates. Times are shown in {timezone ?? "your profile timezone"}.</p>
       {profileQuery.error && <p className="mt-3 break-words rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 [overflow-wrap:anywhere]" role="alert">Your timezone could not be loaded: {profileQuery.error instanceof Error ? profileQuery.error.message : "Try again."}</p>}
 

@@ -1311,15 +1311,16 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       </a>
       <div className="flex min-h-screen">
         <aside className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
-          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
-            <Link to="/dashboard" className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
+          <div className={`app-sidebar__brand-row flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "is-collapsed" : "justify-between px-3"}`}>
+            {!sidebarCollapsed && <Link to="/dashboard" className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" aria-label="InternshipOS home">
               <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
-              {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
-            </Link>
+              <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>
+            </Link>}
             <button
-              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
+              className="sidebar-collapse-toggle grid size-9 shrink-0 place-items-center rounded-lg border border-transparent text-slate-600 transition-[background,color,border,box-shadow,transform] duration-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
               type="button"
               aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!sidebarCollapsed}
               aria-controls="productivity-sidebar"
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -1364,15 +1365,11 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="app-topbar sticky top-0 z-20 border-b border-slate-200 bg-white">
-            <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-8 lg:px-8">
-              <div className="flex items-center gap-2">
+            <div className="app-frame-inner flex min-h-16 items-center justify-between gap-3 px-5 sm:px-8 lg:px-8">
+              <div className="flex min-w-0 items-center gap-2">
                 <Link to="/internships" className="rounded-md text-slate-600 hover:text-navy lg:hidden" aria-label="Back to my internship">
                   <ArrowLeft size={18} aria-hidden="true" />
                 </Link>
-                <div>
-                  <p className="text-sm font-semibold text-navy">{navigation.find((item) => item.id === section)?.label}</p>
-                  <p className="hidden text-[11px] text-slate-500 sm:block">{internship?.company ?? "Private internship workspace"}</p>
-                </div>
               </div>
               <div className="flex items-center gap-2">
                 {user && <NotificationBell userId={user.uid} />}
@@ -1398,6 +1395,7 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                           <span>{profile?.displayName || "Your account"}</span>
                           <p>{user.email}</p>
                         </div>
+                        <Link to="/settings" onClick={() => setProfileMenuOpen(false)}>Settings</Link>
                         <Link to="/internships" onClick={() => setProfileMenuOpen(false)}>Profile &amp; internship</Link>
                         <Link to="/settings/notifications" onClick={() => setProfileMenuOpen(false)}>Notification settings</Link>
                         <button
@@ -1420,7 +1418,7 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
 
           <main
             id="main-content"
-            className={`app-main mx-auto w-full max-w-7xl flex-1 px-5 py-8 ${section === "dashboard" && dashboardQuery.data?.todayLog ? "pb-40" : "pb-32"} sm:px-8 sm:py-12 lg:px-8 lg:pb-8`}
+            className={`app-main w-full flex-1 px-5 py-8 ${section === "dashboard" && dashboardQuery.data?.todayLog ? "pb-40" : "pb-32"} sm:px-8 sm:py-12 lg:px-8 lg:pb-8`}
           >
             {isLoading ? (
               <div className="grid gap-4" role="status" aria-label="Loading productivity workspace">
@@ -1668,7 +1666,7 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
               <ArrowUp size={18} aria-hidden="true" />
             </button>
           )}
-          <footer className="app-footer mx-auto w-full max-w-7xl border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">Private records · Activity time, task time, and attendance are separate measures</footer>
+          <footer className="app-footer app-frame-inner border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">Private records · Activity time, task time, and attendance are separate measures</footer>
         </div>
       </div>
       <MobileBottomNavigation />
@@ -2030,6 +2028,7 @@ function DashboardContent({
     minutesByDate.set(activity.workDate, (minutesByDate.get(activity.workDate) ?? 0) + minutes);
   }
   const activityMinutes = Array.from(minutesByDate.values()).reduce((sum, minutes) => sum + minutes, 0);
+  const activeDaysInPeriod = new Set(periodActivities.map((activity) => activity.workDate)).size;
 
   const scheduledProgress = getScheduledWorkdayProgress(
     internship.startDate,
@@ -2217,7 +2216,7 @@ function DashboardContent({
     .slice(0, 8);
 
   return (
-    <div className="grid gap-5">
+    <div className="dashboard-overview grid gap-5">
       <PageHeader
         eyebrow={`Good ${getDayPart(timezone)}, ${name}`}
         title="Internship overview"
@@ -2282,6 +2281,22 @@ function DashboardContent({
           <span className="text-xs text-slate-500">Up to 31 days per query</span>
         </div>
       )}
+
+      <section className="dashboard-progress-story" aria-label="Progress story">
+        <span className="dashboard-progress-story__icon" aria-hidden="true"><Sparkles size={19} /></span>
+        <div className="dashboard-progress-story__copy">
+          <p>YOUR PROGRESS · {formatRangeLabel(startDate, endDate)}</p>
+          <h2>{activityMinutes > 0 ? "Your work is adding up." : completedTasksInPeriod.length > 0 ? "You’re moving tasks forward." : "Start with one small update."}</h2>
+          <span>{activityMinutes > 0
+            ? `${formatDuration(activityMinutes)} logged across ${activeDaysInPeriod} ${activeDaysInPeriod === 1 ? "day" : "days"}, with ${completedTasksInPeriod.length} ${completedTasksInPeriod.length === 1 ? "task" : "tasks"} completed.`
+            : completedTasksInPeriod.length > 0
+              ? `${completedTasksInPeriod.length} ${completedTasksInPeriod.length === 1 ? "task has" : "tasks have"} been completed. Add an activity to capture the work behind that progress.`
+              : "Log a work session or journal entry to begin building a record of your internship."}</span>
+        </div>
+        {activityMinutes > 0
+          ? <Link className="dashboard-progress-story__action" to="/journal">Review your progress <ArrowRight size={14} aria-hidden="true" /></Link>
+          : <button className="dashboard-progress-story__action" type="button" onClick={() => onQuickEntryOpenChange(true)}>Log an activity <Plus size={14} aria-hidden="true" /></button>}
+      </section>
 
       {!contextLoading && !contextError && (
         todayLog ? (
@@ -2361,10 +2376,10 @@ function DashboardContent({
           {hoursChartMode === "daily"
             ? periodActivities.length > 0
               ? <Suspense fallback={<div className="chart-loading" role="status">Loading chart…</div>}><WeeklyHoursChart data={hoursChartData} targetMinutes={internship.workingHoursPerDay * 60} /></Suspense>
-              : <p className="empty-chart">No recorded activity in {formatRangeLabel(startDate, endDate)}.</p>
+              : <div className="dashboard-graph-empty"><span aria-hidden="true"><Clock3 size={18} /></span><div><strong>Your activity graph starts here.</strong><p>Capture a focused work session and it will appear in this date range.</p></div><button type="button" onClick={() => onQuickEntryOpenChange(true)}>Log activity <ArrowRight size={13} aria-hidden="true" /></button></div>
             : hasCumulativeHours
               ? <Suspense fallback={<div className="chart-loading" role="status">Loading chart…</div>}><CumulativeHoursChart data={cumulativeHoursData} /></Suspense>
-              : <p className="empty-chart">No activity or scheduled hours within the internship dates for this period.</p>}
+              : <div className="dashboard-graph-empty"><span aria-hidden="true"><TrendingUp size={18} /></span><div><strong>No scheduled hours in this range.</strong><p>Choose another date range to see your cumulative progress.</p></div><button type="button" onClick={() => onPeriodChange("thisMonth")}>View this month <ArrowRight size={13} aria-hidden="true" /></button></div>}
         </article>
 
         <article className="dashboard-panel">
@@ -2374,7 +2389,7 @@ function DashboardContent({
           </div>
           {completedTasksInPeriod.length > 0
             ? <Suspense fallback={<div className="chart-loading" role="status">Loading chart…</div>}><TaskTrendChart data={taskTrendData} /></Suspense>
-            : <p className="empty-chart">No task completion data in this period.</p>}
+            : <div className="dashboard-graph-empty"><span aria-hidden="true"><ListTodo size={18} /></span><div><strong>Completions will shape this trend.</strong><p>When you finish a task, its completion date will show here.</p></div><Link to="/tasks">Review tasks <ArrowRight size={13} aria-hidden="true" /></Link></div>}
         </article>
       </section>
 
@@ -3884,6 +3899,9 @@ function AttendanceContent({
   const isNonWorkingDay = effectiveDayType !== "work";
   const [correctionSessionId, setCorrectionSessionId] = useState<string | null>(null);
   const [manualSessionOpen, setManualSessionOpen] = useState(false);
+  const [exceptionOpen, setExceptionOpen] = useState(Boolean(todayRecord));
+  const [dayType, setDayType] = useState(effectiveDayType);
+  const [overtimeStatus, setOvertimeStatus] = useState<NonNullable<AttendanceDay["overtimeStatus"]>>(todayRecord?.overtimeStatus ?? "none");
   const active = Boolean(todayRecord?.activeSessionId);
   const activeSession = sessions.find((session) => session.id === todayRecord?.activeSessionId);
   const onBreak = Boolean(activeSession?.activeBreakId);
@@ -3898,7 +3916,7 @@ function AttendanceContent({
   }, 0);
   const workMinutes = Math.max(0, shiftMinutes - breakMinutes);
   return (
-    <div className="mt-7 grid items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
+    <div className="attendance-layout mt-7 grid items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
       <section className="attendance-session-panel rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div>
@@ -3936,10 +3954,11 @@ function AttendanceContent({
               title={isNonWorkingDay ? "This day is outside your schedule" : "Your first session will appear here"}
               text={isNonWorkingDay ? "Save leave or a non-working day record if needed. No check-in is required." : "Check in when you begin. Your session and any breaks will be listed here."}
               icon={<Clock3 size={18} aria-hidden="true" />}
+              action={isNonWorkingDay && !todayRecord ? <button className="attendance-empty-action" type="button" onClick={() => setExceptionOpen(true)}>Record a day note <ArrowRight size={13} aria-hidden="true" /></button> : undefined}
             />
           ) : (
             <ul className="mt-3 grid gap-2">
-              {sessions.map((session) => <li key={session.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
+              {sessions.map((session) => <li key={session.id} className="attendance-session-row flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
                 <span>{formatTime(session.checkInAt.toDate(), timezone)} – {session.checkOutAt ? formatTime(session.checkOutAt.toDate(), timezone) : "In progress"}<span className="mt-1 block text-xs text-slate-500">{session.breaks.length} breaks recorded{session.correctionReason ? " · corrected" : ""}</span></span>
                 {!session.checkOutAt ? (
                   <div className="flex shrink-0 gap-2">
@@ -4029,42 +4048,49 @@ function AttendanceContent({
       </section>
 
       <div className="grid gap-5">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="font-display text-base font-semibold text-navy">Day type and note</h2>
-          <p className="mt-1 text-xs text-slate-500">Record leave or a non-working day without inventing attendance.</p>
+        <details className="attendance-day-record rounded-2xl border border-slate-200 bg-white p-5" open={exceptionOpen} onToggle={(event) => setExceptionOpen(event.currentTarget.open)}>
+          <summary>
+            <span><strong>Record leave or an exception</strong><small>For leave, holidays, absences, or overtime</small></span>
+            <span className="attendance-day-record__toggle" aria-hidden="true">+</span>
+          </summary>
           <form className="mt-4 grid gap-3" onSubmit={onSaveDay}>
             <label className="grid gap-1.5 text-xs font-medium text-slate-700">Day type
-              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="dayType" defaultValue={effectiveDayType}>
+              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="dayType" value={dayType} onChange={(event) => setDayType(event.currentTarget.value as AttendanceDayType)}>
                 <option value="work">Work day</option><option value="leave">Leave</option><option value="holiday">Holiday</option><option value="absence">Absence</option><option value="nonWorkingDay">Non-working day</option>
               </AppSelect>
             </label>
-            <Field label="Leave type (optional)" name="leaveType" maxLength={80} defaultValue={todayRecord?.leaveType ?? ""} />
-            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Leave status
-              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="leaveStatus" defaultValue={todayRecord?.leaveStatus ?? "none"}><option value="none">Not applicable</option><option value="requested">Requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option></AppSelect>
-            </label>
+            {dayType === "leave" && <>
+              <Field label="Leave type (optional)" name="leaveType" maxLength={80} defaultValue={todayRecord?.leaveType ?? ""} />
+              <label className="grid gap-1.5 text-xs font-medium text-slate-700">Leave status
+                <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="leaveStatus" defaultValue={todayRecord?.leaveStatus ?? "none"}><option value="none">Not applicable</option><option value="requested">Requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option></AppSelect>
+              </label>
+            </>}
             <label className="grid gap-1.5 text-xs font-medium text-slate-700">Overtime status
-              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="overtimeStatus" defaultValue={todayRecord?.overtimeStatus ?? "none"}><option value="none">No overtime</option><option value="voluntary">Voluntary</option><option value="supervisorRequested">Supervisor requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option><option value="compensated">Compensated</option></AppSelect>
+              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="overtimeStatus" value={overtimeStatus} onChange={(event) => setOvertimeStatus(event.currentTarget.value as NonNullable<AttendanceDay["overtimeStatus"]>)}><option value="none">No overtime</option><option value="voluntary">Voluntary</option><option value="supervisorRequested">Supervisor requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option><option value="compensated">Compensated</option></AppSelect>
             </label>
-            <Field label="Overtime minutes (optional)" name="overtimeMinutes" type="number" min="0" max="1440" defaultValue={todayRecord?.overtimeMinutes?.toString() ?? ""} />
-            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Compensation
-              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="compensationStatus" defaultValue={todayRecord?.compensationStatus ?? "none"}><option value="none">Not applicable</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="paid">Paid</option></AppSelect>
-            </label>
+            {overtimeStatus !== "none" && <>
+              <Field label="Overtime minutes (optional)" name="overtimeMinutes" type="number" min="0" max="1440" defaultValue={todayRecord?.overtimeMinutes?.toString() ?? ""} />
+              <label className="grid gap-1.5 text-xs font-medium text-slate-700">Compensation
+                <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="compensationStatus" defaultValue={todayRecord?.compensationStatus ?? "none"}><option value="none">Not applicable</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="paid">Paid</option></AppSelect>
+              </label>
+            </>}
             <label className="grid gap-1.5 text-xs font-medium text-slate-700">Note
               <textarea className="min-h-16 rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" name="note" maxLength={1000} defaultValue={todayRecord?.note ?? ""} />
             </label>
-            <Field label="Correction reason (required when editing)" name="reason" maxLength={500} />
-            <button className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="submit" disabled={saving || active}>Save day record</button>
+            {todayRecord && <Field label="Correction reason (required when changing this record)" name="reason" maxLength={500} />}
+            <button className="attendance-day-record__save min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="submit" disabled={saving || active}>{saving ? "Saving record…" : todayRecord ? "Update day record" : "Save day record"}</button>
           </form>
-        </section>
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        </details>
+        <section className="attendance-month-panel rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="font-display text-base font-semibold text-navy">This month</h2>
           <p className="mt-1 text-xs text-slate-500">{days.length} dates with saved attendance records · {formatMonth(today)}</p>
           {days.length === 0 ? (
             <EmptyState
               compact
+              className="attendance-month-empty"
               eyebrow="Your month, as it happens"
               title="No days recorded yet"
-              text="Check in above or save a day type. Only records you add will appear here."
+              text="Your saved sessions, leave, and day notes will appear here."
               icon={<CalendarDays size={18} aria-hidden="true" />}
             />
           ) : (
@@ -4162,7 +4188,7 @@ function DeletedActivityList({
 }
 
 function MetricCard({ label, value, note, icon }: { label: string; value: string; note: string; icon: React.ReactNode }) {
-  return <article className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex items-center justify-between gap-2"><p className="text-xs font-medium text-slate-600">{label}</p><span className="text-blue-800">{icon}</span></div><p className="mt-3 font-display text-2xl font-semibold tabular-nums text-navy">{value}</p><p className="mt-1 text-[11px] text-slate-500">{note}</p></article>;
+  return <article className="attendance-summary-card rounded-xl border border-slate-200 bg-white p-4"><div className="flex items-center justify-between gap-2"><p className="text-xs font-medium text-slate-600">{label}</p><span className="text-blue-800">{icon}</span></div><p className="mt-3 font-display text-2xl font-semibold tabular-nums text-navy">{value}</p><p className="mt-1 text-[11px] text-slate-500">{note}</p></article>;
 }
 
 function InformationCard({ title, text }: { title: string; text: string }) {

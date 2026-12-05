@@ -13,6 +13,7 @@ const ProductivityPage = lazy(() => import("./features/productivity/Productivity
 const NotificationCenterPage = lazy(() => import("./features/notifications/NotificationCenterPage").then((module) => ({ default: module.NotificationCenterPage })));
 const NotificationPreferencesPage = lazy(() => import("./features/notifications/NotificationPreferencesPage").then((module) => ({ default: module.NotificationPreferencesPage })));
 const PrivacyDataPage = lazy(() => import("./features/legal/PrivacyDataPage").then((module) => ({ default: module.PrivacyDataPage })));
+const SettingsPage = lazy(() => import("./features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 const ReportsPage = lazy(() => import("./features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
 const DevelopmentRoute = lazy(() => import("./features/development/DevelopmentPage").then((module) => ({ default: module.DevelopmentRoute })));
 const CoreScreensPreview = import.meta.env.DEV
@@ -49,6 +50,7 @@ export function App() {
               <Route path="/notifications" element={<ProtectedRoute><NotificationCenterPage /></ProtectedRoute>} />
               <Route path="/settings/notifications" element={<ProtectedRoute><NotificationPreferencesPage /></ProtectedRoute>} />
               <Route path="/settings/privacy" element={<ProtectedRoute><PrivacyDataPage /></ProtectedRoute>} />
+              <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
               <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
               <Route path="/knowledge" element={<ProtectedRoute><DevelopmentRoute mode="knowledge" /></ProtectedRoute>} />
               <Route path="/achievements" element={<ProtectedRoute><DevelopmentRoute mode="achievements" /></ProtectedRoute>} />
