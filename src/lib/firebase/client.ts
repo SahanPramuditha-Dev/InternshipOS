@@ -2,6 +2,7 @@ import type { FirebaseApp } from "firebase/app";
 import type { Auth } from "firebase/auth";
 import type { Firestore } from "firebase/firestore";
 import type { Functions } from "firebase/functions";
+import type { FirebaseStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -26,6 +27,7 @@ export interface FirebaseClient {
   auth: Auth;
   getFirestore: () => Promise<Firestore>;
   getFunctions: () => Promise<Functions>;
+  getStorage: () => Promise<FirebaseStorage>;
 }
 
 let clientPromise: Promise<FirebaseClient> | undefined;
@@ -64,6 +66,7 @@ async function createFirebaseClient(): Promise<FirebaseClient> {
 
   let firestorePromise: Promise<Firestore> | undefined;
   let functionsPromise: Promise<Functions> | undefined;
+  let storagePromise: Promise<FirebaseStorage> | undefined;
   const getFirestore = () => {
     firestorePromise ??= (async () => {
       const firestoreSdk = await import("firebase/firestore");
@@ -90,7 +93,23 @@ async function createFirebaseClient(): Promise<FirebaseClient> {
     return functionsPromise;
   };
 
-  return { app, auth, getFirestore, getFunctions };
+  const getStorage = () => {
+    storagePromise ??= (async () => {
+      if (!firebaseConfig.storageBucket?.trim()) {
+        throw new Error("Firebase Storage is not configured for evidence attachments.");
+      }
+      const storageSdk = await import("firebase/storage");
+      const storage = storageSdk.getStorage(app);
+      if (import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true") {
+        const storagePort = getEmulatorPort(import.meta.env.VITE_FIREBASE_STORAGE_EMULATOR_PORT, 9199);
+        storageSdk.connectStorageEmulator(storage, "127.0.0.1", storagePort);
+      }
+      return storage;
+    })();
+    return storagePromise;
+  };
+
+  return { app, auth, getFirestore, getFunctions, getStorage };
 }
 
 function getEmulatorPort(value: string | undefined, defaultPort: number): number {

@@ -1,31 +1,57 @@
 # InternshipOS
 
-InternshipOS is a private, personal internship workspace. The application is being built phase by phase using React, TypeScript, Vite, Firebase Authentication, and Cloud Firestore.
+InternshipOS is a personal internship workspace for managing day-to-day work and tracking internship progress. It uses React, TypeScript, Vite, Firebase Authentication, Cloud Firestore, Firebase Storage, and Cloud Functions.
+
+## Features
+
+- Email/password and Google sign-in, email verification, profile setup, and timezone preferences.
+- Internship setup, lifecycle management, history, and workspace records.
+- Firebase-backed dashboard, daily journal, tasks, attendance, calendar, goals and milestones, and Skills & Learning.
+- Reports, notification preferences and history, privacy controls, and account data export.
+- Confirmed account, internship, and workspace deletion through callable Cloud Functions.
+- Optional private evidence attachments in Firebase Storage.
+
+Knowledge Vault and Achievements are development placeholders, not production workflows. Email delivery and production Firebase integrations require the deployment configuration described in [DEPLOYMENT.md](./DEPLOYMENT.md). The project is not yet production-ready; see [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md).
 
 ## Requirements
 
-- Node.js 24 LTS (or a newer supported LTS)
-- npm
-- Java for Firebase Emulator Suite tests
-- Firebase CLI for emulator and deployment commands
+- Node.js 24 for the frontend and local development.
+- Node.js 22 for deploying Firebase Functions.
+- npm, Java 21 for Firebase Emulator Suite tests, and Firebase CLI for emulator/deployment commands.
+- A Firebase project for hosted use. Local emulator workflows use the `demo-internshipos` project ID.
 
-## Local setup
+## Setup
 
 ```powershell
-npm install
+npm ci
+npm ci --prefix functions
 Copy-Item .env.example .env.local
+```
+
+Set the public Firebase Web App values in `.env.local`. The Firebase client shows a setup state until the required values are present. Firebase Web App settings are public identifiers, not privileged credentials. Never place service-account keys, SMTP credentials, or other private secrets in Vite environment variables.
+
+```dotenv
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_APP_ID=
+VITE_FIREBASE_MEASUREMENT_ID=
+VITE_FIREBASE_APPCHECK_SITE_KEY=
+VITE_USE_FIREBASE_EMULATORS=false
+VITE_EMAIL_DELIVERY_ENABLED=false
+```
+
+For emulator-backed development, set `VITE_USE_FIREBASE_EMULATORS=true` in `.env.local`, then start the services in one terminal and the app in another:
+
+```powershell
+npm run emulators
 npm run dev
 ```
 
-The public Firebase Web App settings belong in `.env.local` as `VITE_FIREBASE_*`. They are not privileged secrets; Firestore Rules and App Check protect backend access. Never put service-account credentials or private API keys in Vite environment variables.
+The emulator suite requires Java and the Firebase CLI. Playwright also requires Chromium; install it with `npx playwright install chromium` if it is not already available.
 
-The app remains in a clear setup state until all required Firebase settings are provided. The current workspace supports email/password registration and sign-in, email verification, password reset, Google sign-in, user profile/timezone settings, internship create/edit/history with atomic lifecycle transitions, account data export, and securely confirmed account deletion.
-
-Enable Email/Password and Google providers in Firebase Authentication before using those sign-in methods. Private Firestore access requires a verified email. Account deletion uses a callable Cloud Function, requires recent reauthentication, removes the user's Firestore records and email outbox records, then deletes their Firebase Authentication account. The callable requires a billing-enabled Firebase plan when deployed; local use is available through the Functions Emulator. Deploy it with `firebase deploy --only functions`.
-
-For local browser tests, `npm run test:e2e` builds the function and starts the Auth, Firestore, and Functions emulators automatically. For interactive development, set `VITE_USE_FIREBASE_EMULATORS=true` and run `npm run emulators` in a separate terminal. Account export currently includes the profile, internships, and internship correction history; extend it alongside future modules.
-
-The daily work log, tasks, attendance, and remaining Version 1 modules have not been implemented yet. Do not treat the current internship setup screen as a complete internship management product.
+Email delivery is disabled by default. To enable it, configure the Firebase Trigger Email extension and server-side SMTP settings, set `EMAIL_DELIVERY_ENABLED` in the Functions environment, and build the frontend with `VITE_EMAIL_DELIVERY_ENABLED=true`. See [functions/.env.example](./functions/.env.example) and [DEPLOYMENT.md](./DEPLOYMENT.md); do not commit local environment files.
 
 ## Commands
 
@@ -34,34 +60,28 @@ npm run dev
 npm run typecheck
 npm test
 npm run build
+npm run build:functions
+npm run test:functions
 npm run test:rules
 npm run test:e2e
-npm run emulators
 ```
 
-Install the Firebase CLI globally to run emulator commands:
+`npm run test:rules` runs Firestore and Storage Rules tests in emulators. `npm run test:e2e` builds the Functions package, starts Auth/Firestore/Storage/Functions emulators, and runs Playwright. Avoid running multiple emulator suites concurrently on the same ports.
 
-```powershell
-npm install --global firebase-tools
-```
+## Documentation
 
-The Playwright browser may need to be installed once with `npx playwright install chromium`.
-
-## Project audit and architecture
-
-- [Implementation audit](./IMPLEMENTATION_AUDIT.md)
-- [Implementation roadmap](./IMPLEMENTATION_ROADMAP.md)
 - [Architecture](./ARCHITECTURE.md)
 - [Database schema](./DATABASE_SCHEMA.md)
 - [Security baseline](./SECURITY.md)
-- [Testing strategy and baseline](./TESTING.md)
+- [Testing strategy and results](./TESTING.md)
 - [Deployment guide](./DEPLOYMENT.md)
 - [Release checklist](./RELEASE_CHECKLIST.md)
+- [Implementation audit](./IMPLEMENTATION_AUDIT.md)
+- [Implementation roadmap](./IMPLEMENTATION_ROADMAP.md)
 - [Technical specification](./docs/technical-specification.md)
-- [Earlier implementation plan](./docs/implementation-plan.md)
-- [ADR-0001: React and TypeScript](./docs/decisions/ADR-0001-frontend.md)
-- [ADR-0002: cache and synchronization](./docs/decisions/ADR-0002-cache-and-sync.md)
+- [UI/UX design system](./docs/ui-ux-design-system.md)
+- [Architecture decisions](./docs/decisions/)
 
-The authentication and internship foundation is implemented, but the complete system is not production-ready. Follow the current roadmap and release checklist; the older implementation plan is retained as historical sequencing.
+## Deployment
 
-The recommended production host is Cloudflare Pages, built from `npm run build` with `dist` as the output directory. Firebase Hosting can be used instead if preferred; the Firebase configuration in this repository is for Firestore Rules, indexes, and local emulators.
+Cloudflare Workers Static Assets is the recommended frontend host; `wrangler.jsonc` serves the production `dist/` build with SPA routing. Firebase configuration also defines Hosting, Firestore, Storage, Functions, and emulator settings. Verify the Firebase project and deployment plan before deploying; never deploy against a project selected only by local Firebase configuration.

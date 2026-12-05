@@ -8,6 +8,7 @@ npm test
 npm run build
 npm run test:rules
 npm run build:functions
+npm run test:functions
 npm run test:e2e
 npm audit --omit=dev
 npm --prefix functions audit
@@ -69,15 +70,26 @@ Latest local verification after the CI addition:
 - `npm run test:rules`: 7 Rules emulator tests passed.
 - `npm run test:e2e`: 4 of 5 Playwright tests passed. The productivity dashboard test failed because the actual activity-chart heading was not present.
 
-## Coverage gaps
+## Remaining release-hardening gaps
 
-- No React Testing Library feature tests for persistent module CRUD, profile errors, account switch, or dialogs.
-- Current Rules tests cover profile/internship access and lifecycle but not all malformed, oversized, nested, deletion, or cross-UID cases.
-- No persistent daily-log/task/attendance workflow exists to test yet.
-- No offline, IndexedDB draft, retry, concurrent edit/conflict, or network-interruption tests.
-- No automated axe/WCAG, keyboard-only, screen-reader, browser-console, Lighthouse, or performance-budget checks.
+- Offline queue unit tests cover persistence, deduplication, and removal. App-level reconnect/retry, concurrent edits, and account-switch isolation still need integration coverage.
+- Attendance service tests cover DST gap/ambiguity, midnight conversion, overnight sessions, leave/overtime persistence, and stale-revision rejection. Full Firestore transaction coverage for manual add/correction, overlap, break, and day-boundary behavior remains needed.
+- Leave/overtime status persistence is covered at the service boundary, and Rules emulator tests cover owner isolation, validation, and status updates. Complete UI workflow coverage remains needed.
+- Functions tests cover quiet-hours time-window behavior and task reminder resolution rules. Emulator tests still need to exercise scheduled reminder creation, quiet-hour suppression, and archival after completion/cancellation.
+- No automated axe/WCAG, mobile visual-regression, keyboard-only, screen-reader, browser-console, Lighthouse, or performance-budget checks exist.
 - CI workflow exists for build, unit, Rules, Functions, and browser tests, but hosted execution is not yet evidenced and automated dependency updates are not configured.
-- No production Firebase integration tests or deploy/rollback rehearsal exists.
+- No production Firebase integration tests or deploy/rollback rehearsal exists. Console-only App Check enforcement, TTL activation, scheduler/Pub/Sub delivery, backups, restore, and Storage cleanup require production-like evidence.
+
+## Release-hardening verification (2026-12-05)
+
+| Command | Result |
+|---|---|
+| `npm test` | 123 tests passed across 33 files |
+| `npm run test:functions` | Functions TypeScript build and 5 scheduling tests passed |
+| `npm run build` | Typecheck and production Vite build passed; existing >500 kB chunk warning remains |
+| `npm run test:rules` | 14 Firestore/Storage Rules emulator tests passed, including leave/overtime owner boundaries, validation, and status updates |
+
+These are local test results, not evidence of production Firebase deployment, Cloud Scheduler/Pub/Sub delivery, TTL activation, App Check enforcement, backup restoration, or Storage cleanup.
 
 ## Required gate per feature
 
@@ -86,6 +98,20 @@ Latest local verification after the CI addition:
 3. Emulator tests for owner isolation, field validation, concurrency, immutable history, and failure/retry behavior.
 4. Playwright end-to-end coverage of the user-visible workflow, including a mobile viewport and real emulator persistence.
 5. Verify the workflow uses actual records, is paginated/bounded, and does not report local draft state as cloud-saved.
+
+## Repository verification (2026-12-06)
+
+The following checks were run against the current worktree:
+
+| Command | Result |
+|---|---|
+| `npm test` | 152 tests passed across 38 files |
+| `npm run build` | Typecheck and production Vite build passed; a generated chunk is 583.49 kB and still exceeds Vite's 500 kB warning threshold |
+| `npm run test:functions` | Functions TypeScript build and 8 tests passed |
+| `npm audit --omit=dev` | 0 vulnerabilities reported |
+| `npm --prefix functions audit` | 0 vulnerabilities reported |
+
+Rules emulator and Playwright results are intentionally recorded separately after they are run; a port already occupied by an existing local Firestore emulator must not be stopped or reused destructively.
 
 ## Phase 5 acceptance
 

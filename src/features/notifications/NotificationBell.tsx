@@ -56,7 +56,6 @@ export function NotificationBell({ userId }: { userId: string }) {
       className="relative grid size-10 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
       to="/notifications"
       aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
-      title={loadError || "Notifications"}
     >
       <Bell size={18} aria-hidden="true" />
       {unreadCount > 0 && (

@@ -6,13 +6,91 @@ export interface CumulativeHoursDatum {
   expectedMinutes: number;
 }
 
+export interface ScheduleSnapshot {
+  effectiveFrom: string;
+  scheduledWeekdays: number[];
+  workingHoursPerDay: number;
+}
+
+export interface ScheduleExceptionForDate {
+  date: string;
+  type: "holiday" | "leave" | "nonWorkingDay" | "specialWorkingDay";
+}
+
+export interface ScheduledWorkdayProgress {
+  elapsed: number;
+  total: number;
+  percent: number;
+}
+
+export function getScheduledWorkdayProgress(
+  startDate: string,
+  endDate: string,
+  today: string,
+  scheduledWeekdays: number[]
+): ScheduledWorkdayProgress {
+  const total = countScheduledDays(startDate, endDate, scheduledWeekdays);
+  const elapsedEndDate = today < startDate ? null : today > endDate ? endDate : today;
+  const elapsed = elapsedEndDate
+    ? countScheduledDays(startDate, elapsedEndDate, scheduledWeekdays)
+    : 0;
+
+  return {
+    elapsed,
+    total,
+    percent: total > 0 ? Math.round(elapsed / total * 100) : 0
+  };
+}
+
+export type ScheduledDayType = "work" | "leave" | "holiday" | "nonWorkingDay";
+
+export function resolveScheduledDayType(
+  date: string,
+  current: { scheduledWeekdays: number[] },
+  snapshots: ScheduleSnapshot[],
+  exceptions: ScheduleExceptionForDate[] = []
+): ScheduledDayType {
+  const exception = exceptions.find((item) => item.date === date);
+  if (exception) {
+    if (exception.type === "leave") return "leave";
+    if (exception.type === "holiday") return "holiday";
+    if (exception.type === "specialWorkingDay") return "work";
+    return "nonWorkingDay";
+  }
+
+  const schedule = resolveScheduleForDate(
+    date,
+    { scheduledWeekdays: current.scheduledWeekdays, workingHoursPerDay: 0 },
+    snapshots
+  );
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  return schedule.scheduledWeekdays.includes(weekday) ? "work" : "nonWorkingDay";
+}
+
+export function resolveScheduleForDate(
+  date: string,
+  current: { scheduledWeekdays: number[]; workingHoursPerDay: number },
+  snapshots: ScheduleSnapshot[]
+): { scheduledWeekdays: number[]; workingHoursPerDay: number } {
+  const applicable = snapshots
+    .filter((snapshot) => snapshot.effectiveFrom <= date)
+    .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom))[0];
+  return applicable
+    ? {
+        scheduledWeekdays: applicable.scheduledWeekdays,
+        workingHoursPerDay: applicable.workingHoursPerDay
+      }
+    : current;
+}
+
 export function buildCumulativeHoursData({
   dates,
   actualMinutesByDate,
   internshipStartDate,
   lifecycleEndDate,
   scheduledWeekdays,
-  workingHoursPerDay
+  workingHoursPerDay,
+  scheduleSnapshots = []
 }: {
   dates: string[];
   actualMinutesByDate: ReadonlyMap<string, number>;
@@ -20,6 +98,7 @@ export function buildCumulativeHoursData({
   lifecycleEndDate: string;
   scheduledWeekdays: number[];
   workingHoursPerDay: number;
+  scheduleSnapshots?: ScheduleSnapshot[];
 }): CumulativeHoursDatum[] {
   let actualMinutes = 0;
   let expectedMinutes = 0;
@@ -30,9 +109,14 @@ export function buildCumulativeHoursData({
       actualMinutes += Math.max(0, actualMinutesByDate.get(date) ?? 0);
     }
 
+    const schedule = resolveScheduleForDate(
+      date,
+      { scheduledWeekdays, workingHoursPerDay },
+      scheduleSnapshots
+    );
     const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-    if (withinLifecycle && scheduledWeekdays.includes(weekday)) {
-      expectedMinutes += Math.max(0, workingHoursPerDay) * 60;
+    if (withinLifecycle && schedule.scheduledWeekdays.includes(weekday)) {
+      expectedMinutes += Math.max(0, schedule.workingHoursPerDay) * 60;
     }
 
     return { date, actualMinutes, expectedMinutes };
@@ -75,4 +159,18 @@ function shiftDate(date: string, amount: number): string {
   const shifted = new Date(`${date}T00:00:00.000Z`);
   shifted.setUTCDate(shifted.getUTCDate() + amount);
   return shifted.toISOString().slice(0, 10);
+}
+
+function countScheduledDays(startDate: string, endDate: string, scheduledWeekdays: number[]): number {
+  if (endDate < startDate) return 0;
+  let count = 0;
+  const dayCount = Math.round(
+    (new Date(`${endDate}T00:00:00.000Z`).getTime() - new Date(`${startDate}T00:00:00.000Z`).getTime())
+    / 86_400_000
+  );
+  for (let index = 0; index <= dayCount; index += 1) {
+    const weekday = new Date(`${shiftDate(startDate, index)}T00:00:00.000Z`).getUTCDay();
+    if (scheduledWeekdays.includes(weekday)) count += 1;
+  }
+  return count;
 }

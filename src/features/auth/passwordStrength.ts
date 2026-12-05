@@ -6,7 +6,7 @@ interface PasswordStrength {
 
 export function assessPasswordStrength(password: string): PasswordStrength {
   if (!password) return { score: 0, label: "Not entered", colorClass: "bg-slate-300" };
-  if (password.length < 6) return { score: 1, label: "Too short", colorClass: "bg-rose-600" };
+  if (password.length < 6) return { score: 1, label: "Weak", colorClass: "bg-rose-600" };
 
   const characterTypes = [
     /[a-z]/.test(password),

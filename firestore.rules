@@ -1,14 +1,21 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function userIsNotBeingDeleted(userId) {
+      return !exists(/databases/$(database)/documents/_accountDeletionLocks/$(userId));
+    }
+
     function isOwner(userId) {
       return request.auth != null
         && request.auth.uid == userId
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && userIsNotBeingDeleted(userId);
     }
 
     function isAuthenticatedOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+      return request.auth != null
+        && request.auth.uid == userId
+        && userIsNotBeingDeleted(userId);
     }
 
     function validDateOnly(value) {
@@ -23,14 +30,22 @@ service cloud.firestore {
 
     function validDailyLog(businessDate) {
       return request.resource.data.keys().hasOnly([
-          'businessDate', 'timezone', 'priorities', 'accomplishments', 'learning',
-          'challenges', 'solutions', 'reflection', 'tomorrowFocus', 'status',
-          'revision', 'schemaVersion', 'createdAt', 'updatedAt', 'deletedAt'
+          'businessDate', 'timezone', 'title', 'summary', 'body', 'priorities',
+          'accomplishments', 'learning', 'challenges', 'solutions', 'reflection',
+          'achievements', 'tomorrowFocus', 'tags', 'relatedTaskIds', 'relatedSkillIds',
+          'relatedGoalIds', 'relatedEventIds', 'status', 'recordedAt', 'submittedAt', 'isLate', 'editCount', 'revision', 'schemaVersion',
+          'createdAt', 'updatedAt', 'deletedAt'
         ])
         && request.resource.data.businessDate == businessDate
         && validDateOnly(businessDate)
         && request.resource.data.timezone is string
         && request.resource.data.timezone.size() <= 100
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').size() <= 160
+        && request.resource.data.get('summary', '') is string
+        && request.resource.data.get('summary', '').size() <= 2000
+        && request.resource.data.get('body', '') is string
+        && request.resource.data.get('body', '').size() <= 20000
         && request.resource.data.priorities is string
         && request.resource.data.priorities.size() <= 3000
         && request.resource.data.accomplishments is string
@@ -43,9 +58,31 @@ service cloud.firestore {
         && request.resource.data.solutions.size() <= 5000
         && request.resource.data.reflection is string
         && request.resource.data.reflection.size() <= 10000
+        && request.resource.data.get('achievements', '') is string
+        && request.resource.data.get('achievements', '').size() <= 5000
         && request.resource.data.tomorrowFocus is string
         && request.resource.data.tomorrowFocus.size() <= 3000
+        && request.resource.data.get('tags', []) is list
+        && request.resource.data.get('tags', []).size() <= 20
+        && request.resource.data.get('relatedTaskIds', []) is list
+        && request.resource.data.get('relatedTaskIds', []).size() <= 50
+        && request.resource.data.get('relatedSkillIds', []) is list
+        && request.resource.data.get('relatedSkillIds', []).size() <= 50
+        && request.resource.data.get('relatedGoalIds', []) is list
+        && request.resource.data.get('relatedGoalIds', []).size() <= 50
+        && request.resource.data.get('relatedEventIds', []) is list
+        && request.resource.data.get('relatedEventIds', []).size() <= 50
         && request.resource.data.status in ['draft', 'published']
+        && (!request.resource.data.keys().hasAny(['recordedAt'])
+          || request.resource.data.recordedAt == null
+          || request.resource.data.recordedAt is timestamp)
+        && (!request.resource.data.keys().hasAny(['submittedAt'])
+          || request.resource.data.submittedAt == null
+          || request.resource.data.submittedAt is timestamp)
+        && (!request.resource.data.keys().hasAny(['isLate'])
+          || request.resource.data.isLate is bool)
+        && (!request.resource.data.keys().hasAny(['editCount'])
+          || (request.resource.data.editCount is int && request.resource.data.editCount >= 0))
         && request.resource.data.revision is int
         && request.resource.data.revision >= 1
         && request.resource.data.schemaVersion == 1
@@ -110,8 +147,10 @@ service cloud.firestore {
           'searchTitle', 'title', 'description', 'category', 'priority', 'startDate',
           'dueDate', 'status', 'source', 'assigner', 'instructions', 'expectedOutcome',
           'evidenceLinks', 'notes', 'estimatedMinutes', 'parentTaskId',
-          'blockerIds', 'revision', 'createdAt', 'updatedAt', 'completedAt',
-          'deletedAt', 'schemaVersion'
+          'blockerIds', 'tags', 'subtasks', 'goalIds', 'skillIds', 'archivedAt', 'revision',
+          'projectId', 'responsibilityId',
+          'createdAt', 'updatedAt', 'completedAt', 'actualCompletedDate', 'actualDurationMinutes',
+          'deadlineHistory', 'deletedAt', 'schemaVersion'
         ])
         && request.resource.data.searchTitle is string
         && request.resource.data.searchTitle.size() <= 160
@@ -122,13 +161,13 @@ service cloud.firestore {
         && request.resource.data.description.size() <= 5000
         && request.resource.data.category is string
         && request.resource.data.category.size() <= 80
-        && request.resource.data.priority in ['low', 'medium', 'high']
+        && request.resource.data.priority in ['low', 'medium', 'high', 'urgent']
         && validDateOnly(request.resource.data.startDate)
         && (request.resource.data.dueDate == null
           || validDateOnly(request.resource.data.dueDate))
         && (request.resource.data.dueDate == null
           || request.resource.data.dueDate >= request.resource.data.startDate)
-        && request.resource.data.status in ['todo', 'inProgress', 'review', 'done', 'cancelled']
+        && request.resource.data.status in ['todo', 'inProgress', 'blocked', 'review', 'done', 'cancelled']
         && request.resource.data.source in ['supervisor', 'teamMember', 'self', 'other']
         && request.resource.data.assigner is string
         && request.resource.data.assigner.size() <= 160
@@ -149,6 +188,29 @@ service cloud.firestore {
             && request.resource.data.parentTaskId.size() <= 128))
         && request.resource.data.blockerIds is list
         && request.resource.data.blockerIds.size() <= 20
+        && (!request.resource.data.keys().hasAny(['tags'])
+          || (request.resource.data.tags is list
+            && request.resource.data.tags.size() <= 20))
+        && (!request.resource.data.keys().hasAny(['subtasks'])
+          || (request.resource.data.subtasks is list
+            && request.resource.data.subtasks.size() <= 50))
+        && (!request.resource.data.keys().hasAny(['goalIds'])
+          || (request.resource.data.goalIds is list
+            && request.resource.data.goalIds.size() <= 20))
+        && (!request.resource.data.keys().hasAny(['skillIds'])
+          || (request.resource.data.skillIds is list
+            && request.resource.data.skillIds.size() <= 20))
+        && (!request.resource.data.keys().hasAny(['projectId'])
+          || request.resource.data.projectId == null
+          || (request.resource.data.projectId is string
+            && request.resource.data.projectId.size() <= 128))
+        && (!request.resource.data.keys().hasAny(['responsibilityId'])
+          || request.resource.data.responsibilityId == null
+          || (request.resource.data.responsibilityId is string
+            && request.resource.data.responsibilityId.size() <= 128))
+        && (!request.resource.data.keys().hasAny(['archivedAt'])
+          || request.resource.data.archivedAt == null
+          || request.resource.data.archivedAt is timestamp)
         && request.resource.data.revision is int
         && request.resource.data.revision >= 1
         && request.resource.data.schemaVersion == 1
@@ -156,6 +218,16 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp
         && (request.resource.data.get('completedAt', null) == null
           || request.resource.data.completedAt is timestamp)
+        && (!request.resource.data.keys().hasAny(['actualCompletedDate'])
+          || request.resource.data.actualCompletedDate == null
+          || validDateOnly(request.resource.data.actualCompletedDate))
+        && (!request.resource.data.keys().hasAny(['actualDurationMinutes'])
+          || request.resource.data.actualDurationMinutes == null
+          || (request.resource.data.actualDurationMinutes is int
+            && request.resource.data.actualDurationMinutes >= 0))
+        && (!request.resource.data.keys().hasAny(['deadlineHistory'])
+          || (request.resource.data.deadlineHistory is list
+            && request.resource.data.deadlineHistory.size() <= 50))
         && (request.resource.data.get('deletedAt', null) == null
           || request.resource.data.deletedAt is timestamp);
     }
@@ -163,6 +235,7 @@ service cloud.firestore {
     function validAttendanceDay(businessDate) {
       return request.resource.data.keys().hasOnly([
           'businessDate', 'timezone', 'dayType', 'leaveType', 'note',
+          'overtimeStatus', 'overtimeMinutes', 'leaveStatus', 'compensationStatus',
           'activeSessionId', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.businessDate == businessDate
@@ -176,6 +249,16 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['note'])
           || (request.resource.data.note is string
             && request.resource.data.note.size() <= 1000))
+        && (!request.resource.data.keys().hasAny(['overtimeStatus'])
+          || request.resource.data.overtimeStatus in ['none', 'voluntary', 'supervisorRequested', 'approved', 'unapproved', 'compensated'])
+        && (!request.resource.data.keys().hasAny(['overtimeMinutes'])
+          || (request.resource.data.overtimeMinutes is int
+            && request.resource.data.overtimeMinutes >= 0
+            && request.resource.data.overtimeMinutes <= 1440))
+        && (!request.resource.data.keys().hasAny(['leaveStatus'])
+          || request.resource.data.leaveStatus in ['none', 'requested', 'approved', 'unapproved'])
+        && (!request.resource.data.keys().hasAny(['compensationStatus'])
+          || request.resource.data.compensationStatus in ['none', 'pending', 'approved', 'paid'])
         && (request.resource.data.activeSessionId == null
           || (request.resource.data.activeSessionId is string
             && request.resource.data.activeSessionId.size() <= 128))
@@ -188,12 +271,20 @@ service cloud.firestore {
 
     function validSkill() {
       return request.resource.data.keys().hasOnly([
-          'name', 'startingLevel', 'currentLevel', 'targetLevel', 'lastAssessedDate',
+          'name', 'category', 'description', 'startingLevel', 'currentLevel', 'targetLevel',
+          'lastAssessedDate', 'lastPractisedDate', 'status', 'archived', 'evidenceCount',
           'revision', 'schemaVersion', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 100
+        && (!request.resource.data.keys().hasAny(['category'])
+          || (request.resource.data.category is string
+            && request.resource.data.category.size() > 0
+            && request.resource.data.category.size() <= 80))
+        && (!request.resource.data.keys().hasAny(['description'])
+          || (request.resource.data.description is string
+            && request.resource.data.description.size() <= 1000))
         && request.resource.data.startingLevel is int
         && request.resource.data.startingLevel >= 0
         && request.resource.data.startingLevel <= 5
@@ -205,6 +296,245 @@ service cloud.firestore {
         && request.resource.data.targetLevel <= 5
         && (request.resource.data.lastAssessedDate == null
           || validDateOnly(request.resource.data.lastAssessedDate))
+        && (!request.resource.data.keys().hasAny(['lastPractisedDate'])
+          || request.resource.data.lastPractisedDate == null
+          || validDateOnly(request.resource.data.lastPractisedDate))
+        && (!request.resource.data.keys().hasAny(['status'])
+          || request.resource.data.status in ['not_started', 'learning', 'practising', 'demonstrated', 'paused'])
+        && (!request.resource.data.keys().hasAny(['archived'])
+          || request.resource.data.archived is bool)
+        && (!request.resource.data.keys().hasAny(['evidenceCount'])
+          || (request.resource.data.evidenceCount is int
+            && request.resource.data.evidenceCount >= 0
+            && request.resource.data.evidenceCount <= 10000))
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function skillEvidenceReferencesExist(userId, internshipId, skillId, evidenceIds) {
+      return evidenceIds.size() <= 8
+        && (evidenceIds.size() < 1
+          || (evidenceIds[0] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[0]))))
+        && (evidenceIds.size() < 2
+          || (evidenceIds[1] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[1]))))
+        && (evidenceIds.size() < 3
+          || (evidenceIds[2] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[2]))))
+        && (evidenceIds.size() < 4
+          || (evidenceIds[3] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[3]))))
+        && (evidenceIds.size() < 5
+          || (evidenceIds[4] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[4]))))
+        && (evidenceIds.size() < 6
+          || (evidenceIds[5] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[5]))))
+        && (evidenceIds.size() < 7
+          || (evidenceIds[6] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[6]))))
+        && (evidenceIds.size() < 8
+          || (evidenceIds[7] is string
+            && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId)/evidence/$(evidenceIds[7]))));
+    }
+
+    function activeLearningSkillsExist(userId, internshipId, skillIds) {
+      return skillIds.size() <= 8
+        && (skillIds.size() < 1
+          || (skillIds[0] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[0])).data.archived != true))
+        && (skillIds.size() < 2
+          || (skillIds[1] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[1])).data.archived != true))
+        && (skillIds.size() < 3
+          || (skillIds[2] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[2])).data.archived != true))
+        && (skillIds.size() < 4
+          || (skillIds[3] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[3])).data.archived != true))
+        && (skillIds.size() < 5
+          || (skillIds[4] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[4])).data.archived != true))
+        && (skillIds.size() < 6
+          || (skillIds[5] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[5])).data.archived != true))
+        && (skillIds.size() < 7
+          || (skillIds[6] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[6])).data.archived != true))
+        && (skillIds.size() < 8
+          || (skillIds[7] is string
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillIds[7])).data.archived != true));
+    }
+
+    function validSkillAssessment(userId, internshipId, skillId) {
+      return request.resource.data.keys().hasOnly([
+          'previousLevel', 'currentLevel', 'targetLevel', 'assessedDate', 'reason',
+          'confidence', 'evidenceIds', 'schemaVersion', 'createdAt'
+        ])
+        && request.resource.data.previousLevel is int
+        && request.resource.data.previousLevel >= 0
+        && request.resource.data.previousLevel <= 5
+        && request.resource.data.currentLevel is int
+        && request.resource.data.currentLevel >= 0
+        && request.resource.data.currentLevel <= 5
+        && request.resource.data.targetLevel is int
+        && request.resource.data.targetLevel >= 0
+        && request.resource.data.targetLevel <= 5
+        && validDateOnly(request.resource.data.assessedDate)
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 1000
+        && request.resource.data.confidence is int
+        && request.resource.data.confidence >= 1
+        && request.resource.data.confidence <= 5
+        && request.resource.data.evidenceIds is list
+        && skillEvidenceReferencesExist(userId, internshipId, skillId, request.resource.data.evidenceIds)
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function validSkillEvidence(userId, internshipId, skillId) {
+      return request.resource.data.keys().hasOnly([
+          'sourceType', 'sourceId', 'title', 'date', 'description', 'resourceUrl',
+          'storagePath', 'fileName', 'schemaVersion', 'createdAt'
+        ])
+        && request.resource.data.sourceType in [
+          'task', 'journal', 'project', 'goal', 'deliverable', 'feedback', 'certificate', 'link'
+        ]
+        && request.resource.data.sourceId is string
+        && request.resource.data.sourceId.size() <= 128
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.resourceUrl is string
+        && request.resource.data.resourceUrl.size() <= 2048
+        && (request.resource.data.resourceUrl == ''
+          || request.resource.data.resourceUrl.matches('https://.*'))
+        && request.resource.data.storagePath is string
+        && request.resource.data.storagePath.size() <= 512
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() <= 255
+        && ((request.resource.data.storagePath == '' && request.resource.data.fileName == '')
+          || (request.resource.data.storagePath.matches(
+            '^users/' + userId + '/internships/' + internshipId + '/skillEvidence/' + skillId + '/[A-Za-z0-9._-]{1,140}$'
+          ) && request.resource.data.fileName.size() > 0))
+        && (request.resource.data.sourceType in ['task', 'journal', 'project', 'goal', 'deliverable', 'feedback']
+          ? request.resource.data.sourceId.size() > 0
+            && skillEvidenceSourceExists(userId, internshipId)
+          : request.resource.data.sourceId.size() > 0
+            || request.resource.data.resourceUrl.size() > 0
+            || request.resource.data.storagePath.size() > 0)
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function skillEvidenceSourceExists(userId, internshipId) {
+      let sourceType = request.resource.data.sourceType;
+      let sourceId = request.resource.data.sourceId;
+      return sourceType == 'task'
+          ? exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(sourceId))
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(sourceId)).data.get('deletedAt', null) == null
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(sourceId)).data.get('status', '') != 'cancelled'
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(sourceId)).data.get('status', '') != 'archived'
+          : sourceType == 'journal'
+            ? exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/dailyLogs/$(sourceId))
+              && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/dailyLogs/$(sourceId)).data.get('deletedAt', null) == null
+            : sourceType == 'goal'
+              ? exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(sourceId))
+                && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(sourceId)).data.get('deletedAt', null) == null
+                && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(sourceId)).data.get('status', '') != 'archived'
+                && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(sourceId)).data.get('status', '') != 'cancelled'
+              : sourceType == 'feedback'
+                ? exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/feedback/$(sourceId))
+                  && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/feedback/$(sourceId)).data.get('deletedAt', null) == null
+                : sourceType == 'project'
+                  ? exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/projects/$(sourceId))
+                    && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/projects/$(sourceId)).data.get('deletedAt', null) == null
+                    && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/projects/$(sourceId)).data.get('archived', false) == false
+                  : sourceType == 'deliverable'
+                    ? exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/deliverables/$(sourceId))
+                      && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/deliverables/$(sourceId)).data.get('deletedAt', null) == null
+                      && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/deliverables/$(sourceId)).data.get('archived', false) == false
+                      : false;
+    }
+
+    function validLearningActivity(userId, internshipId) {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'skillIds', 'learningPathId', 'activityType', 'customType', 'activityDate',
+          'durationMinutes', 'resourceUrl', 'keyTakeaways', 'practicalApplication',
+          'linkedTaskIds', 'linkedJournalDates', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.skillIds is list
+        && request.resource.data.skillIds.size() > 0
+        && activeLearningSkillsExist(userId, internshipId, request.resource.data.skillIds)
+        && request.resource.data.learningPathId is string
+        && request.resource.data.learningPathId.size() <= 128
+        && request.resource.data.activityType in [
+          'course', 'tutorial', 'documentation', 'reading', 'workshop', 'training',
+          'exercise', 'research', 'mentoring', 'custom'
+        ]
+        && request.resource.data.customType is string
+        && request.resource.data.customType.size() <= 80
+        && (request.resource.data.activityType != 'custom' || request.resource.data.customType.size() > 0)
+        && validDateOnly(request.resource.data.activityDate)
+        && request.resource.data.durationMinutes is int
+        && request.resource.data.durationMinutes >= 0
+        && request.resource.data.durationMinutes <= 1440
+        && request.resource.data.resourceUrl is string
+        && request.resource.data.resourceUrl.size() <= 2048
+        && (request.resource.data.resourceUrl == ''
+          || request.resource.data.resourceUrl.matches('https://.*'))
+        && request.resource.data.keyTakeaways is string
+        && request.resource.data.keyTakeaways.size() <= 3000
+        && request.resource.data.practicalApplication is string
+        && request.resource.data.practicalApplication.size() <= 3000
+        && request.resource.data.linkedTaskIds is list
+        && request.resource.data.linkedTaskIds.size() <= 20
+        && request.resource.data.linkedJournalDates is list
+        && request.resource.data.linkedJournalDates.size() <= 20
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validLearningPath(userId, internshipId) {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'targetDate', 'skillIds', 'objectives', 'resources',
+          'milestones', 'completionCriteria', 'status', 'revision', 'schemaVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && (request.resource.data.targetDate == null
+          || validDateOnly(request.resource.data.targetDate))
+        && request.resource.data.skillIds is list
+        && activeLearningSkillsExist(userId, internshipId, request.resource.data.skillIds)
+        && request.resource.data.objectives is list
+        && request.resource.data.objectives.size() <= 20
+        && request.resource.data.resources is list
+        && request.resource.data.resources.size() <= 20
+        && request.resource.data.milestones is list
+        && request.resource.data.milestones.size() <= 30
+        && request.resource.data.completionCriteria is string
+        && request.resource.data.completionCriteria.size() <= 1000
+        && request.resource.data.status in ['active', 'completed', 'paused', 'archived']
         && request.resource.data.revision is int
         && request.resource.data.revision >= 1
         && request.resource.data.schemaVersion == 1
@@ -214,7 +544,9 @@ service cloud.firestore {
 
     function validGoal() {
       return request.resource.data.keys().hasOnly([
-          'title', 'description', 'targetDate', 'status', 'milestones',
+          'title', 'description', 'category', 'priority', 'startDate', 'targetDate',
+          'completedAt', 'status', 'successCriteria', 'expectedOutcome', 'skillIds',
+          'internshipObjectiveIds', 'projectId', 'notes', 'resources', 'milestones',
           'revision', 'schemaVersion', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.title is string
@@ -224,14 +556,172 @@ service cloud.firestore {
         && request.resource.data.description.size() <= 2000
         && (request.resource.data.targetDate == null
           || validDateOnly(request.resource.data.targetDate))
-        && request.resource.data.status in ['active', 'completed', 'archived']
-        && request.resource.data.milestones is list
-        && request.resource.data.milestones.size() <= 20
+        && (request.resource.data.schemaVersion == 1
+          ? request.resource.data.status in ['active', 'completed', 'archived']
+            && request.resource.data.milestones is list
+            && request.resource.data.milestones.size() <= 20
+          : request.resource.data.schemaVersion == 2
+            && request.resource.data.category is string
+            && request.resource.data.category.size() > 0
+            && request.resource.data.category.size() <= 80
+            && request.resource.data.priority in ['low', 'medium', 'high', 'urgent']
+            && validDateOnly(request.resource.data.startDate)
+            && (request.resource.data.completedAt == null
+              || validDateOnly(request.resource.data.completedAt))
+            && request.resource.data.status in [
+              'not_started', 'in_progress', 'at_risk', 'completed', 'paused', 'cancelled', 'archived'
+            ]
+            && request.resource.data.successCriteria is list
+            && request.resource.data.successCriteria.size() <= 20
+            && request.resource.data.expectedOutcome is string
+            && request.resource.data.expectedOutcome.size() <= 2000
+            && request.resource.data.skillIds is list
+            && request.resource.data.skillIds.size() <= 20
+            && request.resource.data.internshipObjectiveIds is list
+            && request.resource.data.internshipObjectiveIds.size() <= 20
+            && (request.resource.data.projectId == null || request.resource.data.projectId is string)
+            && request.resource.data.notes is string
+            && request.resource.data.notes.size() <= 3000
+            && request.resource.data.resources is list
+            && request.resource.data.resources.size() <= 20
+            && !request.resource.data.keys().hasAny(['milestones']))
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion in [1, 2]
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validGoalMilestone() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'targetDate', 'status', 'completedAt', 'taskIds',
+          'skillIds', 'evidenceIds', 'notes', 'order', 'revision', 'schemaVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 1000
+        && (request.resource.data.targetDate == null
+          || validDateOnly(request.resource.data.targetDate))
+        && request.resource.data.status in ['not_started', 'in_progress', 'completed', 'blocked']
+        && (request.resource.data.completedAt == null
+          || validDateOnly(request.resource.data.completedAt))
+        && request.resource.data.taskIds is list
+        && request.resource.data.taskIds.size() <= 20
+        && request.resource.data.skillIds is list
+        && request.resource.data.skillIds.size() <= 20
+        && request.resource.data.evidenceIds is list
+        && request.resource.data.evidenceIds.size() <= 20
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 2000
+        && request.resource.data.order is int
+        && request.resource.data.order >= 0
+        && request.resource.data.order < 20
         && request.resource.data.revision is int
         && request.resource.data.revision >= 1
         && request.resource.data.schemaVersion == 1
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validGoalCheckIn() {
+      return request.resource.data.keys().hasOnly([
+          'date', 'accomplishments', 'challenges', 'remainingWork', 'nextActions',
+          'confidence', 'evidenceIds', 'schemaVersion', 'createdAt'
+        ])
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.accomplishments is string
+        && request.resource.data.accomplishments.size() <= 3000
+        && request.resource.data.challenges is string
+        && request.resource.data.challenges.size() <= 3000
+        && request.resource.data.remainingWork is string
+        && request.resource.data.remainingWork.size() <= 3000
+        && request.resource.data.nextActions is string
+        && request.resource.data.nextActions.size() <= 3000
+        && request.resource.data.confidence is int
+        && request.resource.data.confidence >= 1
+        && request.resource.data.confidence <= 5
+        && request.resource.data.evidenceIds is list
+        && request.resource.data.evidenceIds.size() <= 20
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time
+        && (request.resource.data.accomplishments.size() > 0
+          || request.resource.data.challenges.size() > 0
+          || request.resource.data.remainingWork.size() > 0
+          || request.resource.data.nextActions.size() > 0);
+    }
+
+    function validGoalEvidence(userId, internshipId, goalId, evidenceId) {
+      return request.resource.data.keys().hasOnly([
+          'sourceType', 'sourceId', 'title', 'date', 'description', 'resourceUrl',
+          'storagePath', 'fileName', 'schemaVersion', 'createdAt'
+        ])
+        && request.resource.data.sourceType in [
+          'task', 'journal', 'skill', 'project', 'certificate', 'deliverable',
+          'feedback', 'document', 'link'
+        ]
+        && request.resource.data.sourceId is string
+        && request.resource.data.sourceId.size() <= 128
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.resourceUrl is string
+        && request.resource.data.resourceUrl.size() <= 2048
+        && (request.resource.data.resourceUrl == ''
+          || request.resource.data.resourceUrl.matches('https://.*'))
+        && request.resource.data.storagePath is string
+        && request.resource.data.storagePath.size() <= 512
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() <= 255
+        && (request.resource.data.sourceType in [
+          'task', 'journal', 'skill', 'project', 'deliverable', 'feedback'
+        ] ? request.resource.data.sourceId.size() > 0 : true)
+        && (request.resource.data.storagePath == ''
+          ? request.resource.data.fileName == ''
+          : request.resource.data.storagePath.matches(
+            '^users/' + userId + '/internships/' + internshipId + '/goalEvidence/' + goalId
+            + '/' + evidenceId + '\\.(jpg|png|webp|pdf|txt|docx)$'
+          ))
+        && (request.resource.data.sourceType != 'task'
+          || (exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(request.resource.data.sourceId))
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/tasks/$(request.resource.data.sourceId)).data.get('deletedAt', null) == null))
+        && (request.resource.data.sourceType != 'journal'
+          || (exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/dailyLogs/$(request.resource.data.sourceId))
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/dailyLogs/$(request.resource.data.sourceId)).data.get('deletedAt', null) == null))
+        && (request.resource.data.sourceType != 'skill'
+          || (exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(request.resource.data.sourceId))
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(request.resource.data.sourceId)).data.get('archived', false) == false))
+        && (request.resource.data.sourceType != 'project'
+          || (exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/projects/$(request.resource.data.sourceId))
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/projects/$(request.resource.data.sourceId)).data.get('deletedAt', null) == null
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/projects/$(request.resource.data.sourceId)).data.get('archived', false) == false))
+        && (request.resource.data.sourceType != 'deliverable'
+          || (exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/deliverables/$(request.resource.data.sourceId))
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/deliverables/$(request.resource.data.sourceId)).data.get('deletedAt', null) == null
+            && get(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/deliverables/$(request.resource.data.sourceId)).data.get('archived', false) == false))
+        && (request.resource.data.sourceType != 'feedback'
+          || exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/feedback/$(request.resource.data.sourceId)))
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function validGoalActivity() {
+      return request.resource.data.keys().hasOnly([
+          'type', 'description', 'schemaVersion', 'createdAt'
+        ])
+        && request.resource.data.type in [
+          'created', 'updated', 'status', 'milestone', 'checkIn', 'evidence'
+        ]
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 500
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt == request.time;
     }
 
     function validWeeklyReview(weekStart) {
@@ -292,6 +782,51 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validCalendarEvent() {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'category', 'startDate', 'endDate', 'startTime',
+          'endTime', 'allDay', 'timezone', 'location', 'meetingUrl', 'revision',
+          'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'title', 'description', 'category', 'startDate', 'endDate', 'startTime',
+          'endTime', 'allDay', 'timezone', 'location', 'meetingUrl', 'revision',
+          'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 3000
+        && request.resource.data.category in ['meeting', 'personal', 'learning', 'review', 'interview', 'university', 'other']
+        && validDateOnly(request.resource.data.startDate)
+        && validDateOnly(request.resource.data.endDate)
+        && request.resource.data.endDate >= request.resource.data.startDate
+        && request.resource.data.startTime is string
+        && request.resource.data.endTime is string
+        && request.resource.data.allDay is bool
+        && (request.resource.data.allDay
+          ? request.resource.data.startTime == '' && request.resource.data.endTime == ''
+          : request.resource.data.startTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+            && request.resource.data.endTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+            && (request.resource.data.startDate < request.resource.data.endDate
+              || request.resource.data.endTime > request.resource.data.startTime))
+        && request.resource.data.timezone is string
+        && request.resource.data.timezone.size() > 0
+        && request.resource.data.timezone.size() <= 100
+        && request.resource.data.location is string
+        && request.resource.data.location.size() <= 300
+        && request.resource.data.meetingUrl is string
+        && request.resource.data.meetingUrl.size() <= 2048
+        && (request.resource.data.meetingUrl == ''
+          || request.resource.data.meetingUrl.matches('^https://.*$'))
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+    }
+
     function validSupervisorFeedback() {
       return request.resource.data.keys().hasOnly([
           'date', 'from', 'comment', 'schemaVersion', 'createdAt', 'updatedAt'
@@ -311,7 +846,8 @@ service cloud.firestore {
     function validAttendanceSession() {
       return request.resource.data.keys().hasOnly([
           'checkInAt', 'checkOutAt', 'activeBreakId', 'breaksCount',
-          'createdAt', 'updatedAt'
+          'originalCheckInAt', 'originalCheckOutAt', 'correctionReason', 'correctedAt',
+          'manualEntry', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.checkInAt is timestamp
         && (request.resource.data.checkOutAt == null
@@ -323,6 +859,19 @@ service cloud.firestore {
         && request.resource.data.breaksCount is int
         && request.resource.data.breaksCount >= 0
         && request.resource.data.breaksCount <= 20
+        && (!request.resource.data.keys().hasAny(['originalCheckInAt'])
+          || request.resource.data.originalCheckInAt == null
+          || request.resource.data.originalCheckInAt is timestamp)
+        && (!request.resource.data.keys().hasAny(['originalCheckOutAt'])
+          || request.resource.data.originalCheckOutAt == null
+          || request.resource.data.originalCheckOutAt is timestamp)
+        && (!request.resource.data.keys().hasAny(['correctionReason'])
+          || (request.resource.data.correctionReason is string
+            && request.resource.data.correctionReason.size() <= 500))
+        && (!request.resource.data.keys().hasAny(['correctedAt'])
+          || request.resource.data.correctedAt is timestamp)
+        && (!request.resource.data.keys().hasAny(['manualEntry'])
+          || request.resource.data.manualEntry is bool)
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp;
     }
@@ -372,25 +921,29 @@ service cloud.firestore {
       let updated = getAfter(dayPath).data;
       let before = request.resource.data.before;
       let after = request.resource.data.after;
-      return before.keys().hasOnly(['timezone', 'dayType', 'leaveType', 'note'])
+      return before.keys().hasOnly(['timezone', 'dayType', 'leaveType', 'note', 'overtimeStatus', 'overtimeMinutes', 'leaveStatus', 'compensationStatus'])
         && before.keys().hasAll(['timezone', 'dayType', 'leaveType', 'note'])
         && before.timezone == previous.timezone
         && before.dayType == previous.dayType
         && before.leaveType == previous.leaveType
         && before.note == previous.note
-        && after.keys().hasOnly(['timezone', 'dayType', 'leaveType', 'note', 'revision'])
+        && after.keys().hasOnly(['timezone', 'dayType', 'leaveType', 'note', 'overtimeStatus', 'overtimeMinutes', 'leaveStatus', 'compensationStatus', 'revision'])
         && after.keys().hasAll(['timezone', 'dayType', 'leaveType', 'note', 'revision'])
         && after.timezone == updated.timezone
         && after.dayType == updated.dayType
         && after.leaveType == updated.leaveType
         && after.note == updated.note
+        && (!after.keys().hasAny(['overtimeStatus']) || after.overtimeStatus == updated.overtimeStatus)
+        && (!after.keys().hasAny(['overtimeMinutes']) || after.overtimeMinutes == updated.overtimeMinutes)
+        && (!after.keys().hasAny(['leaveStatus']) || after.leaveStatus == updated.leaveStatus)
+        && (!after.keys().hasAny(['compensationStatus']) || after.compensationStatus == updated.compensationStatus)
         && after.revision == updated.revision
         && request.resource.data.revision == updated.revision;
     }
 
     function attendanceCorrectionHasAudit(userId, internshipId, businessDate) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'timezone', 'dayType', 'leaveType', 'note'
+          'timezone', 'dayType', 'leaveType', 'note', 'overtimeStatus', 'overtimeMinutes', 'leaveStatus', 'compensationStatus'
         ])
         || hasAttendanceAuditRevision(userId, internshipId, businessDate);
     }
@@ -807,12 +1360,61 @@ service cloud.firestore {
 
     function validScheduleException() {
       return request.resource.data.keys().hasOnly([
-          'date', 'type', 'note', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+          'date', 'type', 'note', 'leaveType', 'approvalStatus', 'halfDay',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
         ])
         && validDateOnly(request.resource.data.date)
         && request.resource.data.type in ['holiday', 'leave', 'nonWorkingDay', 'specialWorkingDay']
         && request.resource.data.note is string
         && request.resource.data.note.size() <= 1000
+        && (!request.resource.data.keys().hasAny(['leaveType'])
+          || request.resource.data.leaveType in ['annual', 'sick', 'emergency', 'university', 'unplanned'])
+        && (!request.resource.data.keys().hasAny(['approvalStatus'])
+          || request.resource.data.approvalStatus in ['requested', 'approved', 'unapproved'])
+        && (!request.resource.data.keys().hasAny(['halfDay'])
+          || request.resource.data.halfDay is bool)
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validLeaveRequest() {
+      return request.resource.data.keys().hasOnly([
+          'startDate', 'endDate', 'leaveType', 'halfDay', 'status', 'note',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(request.resource.data.startDate)
+        && validDateOnly(request.resource.data.endDate)
+        && request.resource.data.endDate >= request.resource.data.startDate
+        && request.resource.data.leaveType in ['annual', 'sick', 'emergency', 'university', 'unplanned']
+        && request.resource.data.halfDay is bool
+        && request.resource.data.status in ['requested', 'approved', 'unapproved']
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 1000
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validOvertimeRequest() {
+      return request.resource.data.keys().hasOnly([
+          'date', 'minutes', 'reason', 'source', 'approvalStatus', 'compensationStatus',
+          'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+        ])
+        && validDateOnly(request.resource.data.date)
+        && request.resource.data.minutes is int
+        && request.resource.data.minutes > 0
+        && request.resource.data.minutes <= 1440
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 1000
+        && request.resource.data.source in ['voluntary', 'supervisorRequested']
+        && request.resource.data.approvalStatus in ['requested', 'approved', 'unapproved']
+        && request.resource.data.compensationStatus in ['pending', 'approved', 'paid', 'none']
         && request.resource.data.revision is int
         && request.resource.data.revision >= 1
         && request.resource.data.schemaVersion == 1
@@ -896,12 +1498,14 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create: if false;
         allow update: if isOwner(userId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'archivedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'archivedAt', 'snoozeUntil'])
           && request.resource.data.userId == userId
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['readAt'])
             || request.resource.data.readAt == request.time)
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['archivedAt'])
-            || request.resource.data.archivedAt == request.time);
+            || request.resource.data.archivedAt == request.time)
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['snoozeUntil'])
+            || request.resource.data.snoozeUntil is timestamp);
         allow delete: if isOwner(userId);
       }
 
@@ -931,7 +1535,8 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && (resource.data.keys().hasAny(['plannedEndDate'])
             ? request.resource.data.plannedEndDate == resource.data.plannedEndDate
-            : request.resource.data.plannedEndDate == resource.data.endDate)
+            : (!request.resource.data.keys().hasAny(['plannedEndDate'])
+              || request.resource.data.plannedEndDate == resource.data.endDate))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'company', 'logoURL', 'position', 'department', 'location', 'type', 'startDate', 'endDate',
             'plannedEndDate', 'scheduledWeekdays', 'workingHoursPerDay', 'startTime', 'endTime',
@@ -958,7 +1563,14 @@ service cloud.firestore {
                   )
                 )
               : (
-                  (resource.data.status == 'notStarted'
+                  (!resource.data.keys().hasAny(['plannedEndDate'])
+                    && resource.data.status == 'active'
+                    && request.resource.data.status == 'completed'
+                    && get(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == internshipId
+                    && request.resource.data.actualEndDate is string
+                    && request.resource.data.actualEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+                    && request.resource.data.completedAt == request.time)
+                  || (resource.data.status == 'notStarted'
                     && request.resource.data.status == 'active'
                     && request.resource.data.get('completedAt', null) == null
                     && getAfter(/databases/$(database)/documents/users/$(userId)).data.activeInternshipId == internshipId)
@@ -996,6 +1608,27 @@ service cloud.firestore {
               && request.resource.data.reason.size() <= 500
               && request.resource.data.before is map
               && request.resource.data.after is map
+              && request.resource.data.createdAt == request.time
+              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)).data.revision == request.resource.data.revision;
+            allow update, delete: if false;
+          }
+
+          match /scheduleSnapshots/{snapshotId} {
+            allow read: if isOwner(userId);
+            allow create: if isOwner(userId)
+              && request.resource.data.keys().hasOnly([
+                'revision', 'effectiveFrom', 'scheduledWeekdays', 'workingHoursPerDay',
+                'startTime', 'endTime', 'breakDurationMinutes', 'timezone', 'reason', 'createdAt'
+              ])
+              && request.resource.data.revision is int
+              && validDateOnly(request.resource.data.effectiveFrom)
+              && request.resource.data.scheduledWeekdays is list
+              && request.resource.data.workingHoursPerDay is number
+              && request.resource.data.startTime is string
+              && request.resource.data.endTime is string
+              && request.resource.data.breakDurationMinutes is int
+              && request.resource.data.timezone is string
+              && request.resource.data.reason is string
               && request.resource.data.createdAt == request.time
               && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)).data.revision == request.resource.data.revision;
             allow update, delete: if false;
@@ -1076,6 +1709,36 @@ service cloud.firestore {
           allow delete: if hasInternship(userId, internshipId);
         }
 
+        match /leaveRequests/{leaveId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validLeaveRequest()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validLeaveRequest()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /overtimeRequests/{overtimeId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validOvertimeRequest()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validOvertimeRequest()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
         match /reviews/{reviewId} {
           allow read: if hasInternship(userId, internshipId);
           allow create: if hasInternship(userId, internshipId)
@@ -1089,6 +1752,14 @@ service cloud.firestore {
             && request.resource.data.revision == resource.data.revision + 1
             && request.resource.data.updatedAt == request.time;
           allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /projects/{projectId} {
+          allow get: if hasInternship(userId, internshipId);
+        }
+
+        match /deliverables/{deliverableId} {
+          allow get: if hasInternship(userId, internshipId);
         }
 
         match /dailyLogs/{businessDate} {
@@ -1144,6 +1815,20 @@ service cloud.firestore {
             && request.resource.data.revision == resource.data.revision + 1
             && request.resource.data.updatedAt == request.time;
           allow delete: if hasInternship(userId, internshipId);
+
+          match /updates/{updateId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && request.resource.data.keys().hasOnly(['text', 'progressPercent', 'createdAt'])
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 3000
+              && request.resource.data.progressPercent is int
+              && request.resource.data.progressPercent >= 0
+              && request.resource.data.progressPercent <= 100
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
         }
 
         match /skills/{skillId} {
@@ -1159,6 +1844,169 @@ service cloud.firestore {
             && request.resource.data.revision == resource.data.revision + 1
             && request.resource.data.updatedAt == request.time;
           allow delete: if hasInternship(userId, internshipId);
+
+          match /assessments/{assessmentId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && existsAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId))
+              && validSkillAssessment(userId, internshipId, skillId);
+            allow update, delete: if false;
+          }
+
+          match /evidence/{evidenceId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && existsAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/skills/$(skillId))
+              && validSkillEvidence(userId, internshipId, skillId);
+            allow update: if false;
+            allow delete: if hasInternship(userId, internshipId);
+          }
+        }
+
+        match /learningActivities/{activityId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validLearningActivity(userId, internshipId)
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validLearningActivity(userId, internshipId)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /learningPaths/{pathId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validLearningPath(userId, internshipId)
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validLearningPath(userId, internshipId)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /knowledgeNotes/{noteId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && request.resource.data.keys().hasOnly([
+              'title', 'body', 'tags', 'sourceUrl', 'taskIds', 'journalDates',
+              'archived', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 160
+            && request.resource.data.body is string
+            && request.resource.data.body.size() <= 20000
+            && request.resource.data.tags is list
+            && request.resource.data.tags.size() <= 20
+            && request.resource.data.sourceUrl is string
+            && request.resource.data.sourceUrl.size() <= 2048
+            && request.resource.data.taskIds is list
+            && request.resource.data.taskIds.size() <= 20
+            && request.resource.data.journalDates is list
+            && request.resource.data.journalDates.size() <= 20
+            && request.resource.data.archived is bool
+            && request.resource.data.revision == 1
+            && request.resource.data.schemaVersion == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && request.resource.data.keys().hasOnly([
+              'title', 'body', 'tags', 'sourceUrl', 'taskIds', 'journalDates',
+              'archived', 'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 160
+            && request.resource.data.body is string
+            && request.resource.data.body.size() <= 20000
+            && request.resource.data.tags is list
+            && request.resource.data.tags.size() <= 20
+            && request.resource.data.sourceUrl is string
+            && request.resource.data.sourceUrl.size() <= 2048
+            && request.resource.data.taskIds is list
+            && request.resource.data.taskIds.size() <= 20
+            && request.resource.data.journalDates is list
+            && request.resource.data.journalDates.size() <= 20
+            && request.resource.data.archived is bool
+            && request.resource.data.schemaVersion == 1
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+          match /revisions/{revisionId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && request.resource.data.keys().hasOnly(['revision', 'before', 'after', 'createdAt'])
+              && request.resource.data.revision is int
+              && request.resource.data.revision >= 2
+              && request.resource.data.before is map
+              && request.resource.data.after is map
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
+        }
+
+        match /achievements/{achievementId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && request.resource.data.keys().hasOnly([
+              'title', 'date', 'description', 'evidenceIds', 'taskIds',
+              'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 160
+            && validDateOnly(request.resource.data.date)
+            && request.resource.data.description is string
+            && request.resource.data.description.size() <= 3000
+            && request.resource.data.evidenceIds is list
+            && request.resource.data.evidenceIds.size() <= 20
+            && request.resource.data.taskIds is list
+            && request.resource.data.taskIds.size() <= 20
+            && request.resource.data.revision == 1
+            && request.resource.data.schemaVersion == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && request.resource.data.keys().hasOnly([
+              'title', 'date', 'description', 'evidenceIds', 'taskIds',
+              'revision', 'schemaVersion', 'createdAt', 'updatedAt'
+            ])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 160
+            && validDateOnly(request.resource.data.date)
+            && request.resource.data.description is string
+            && request.resource.data.description.size() <= 3000
+            && request.resource.data.evidenceIds is list
+            && request.resource.data.evidenceIds.size() <= 20
+            && request.resource.data.taskIds is list
+            && request.resource.data.taskIds.size() <= 20
+            && request.resource.data.schemaVersion == 1
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasInternship(userId, internshipId);
+          match /revisions/{revisionId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && request.resource.data.keys().hasOnly(['revision', 'before', 'after', 'createdAt'])
+              && request.resource.data.revision is int
+              && request.resource.data.revision >= 2
+              && request.resource.data.before is map
+              && request.resource.data.after is map
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
         }
 
         match /goals/{goalId} {
@@ -1174,6 +2022,49 @@ service cloud.firestore {
             && request.resource.data.revision == resource.data.revision + 1
             && request.resource.data.updatedAt == request.time;
           allow delete: if hasInternship(userId, internshipId);
+
+          match /milestones/{milestoneId} {
+            allow read: if hasInternship(userId, internshipId)
+              && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId));
+            allow create: if hasInternship(userId, internshipId)
+              && existsAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId))
+              && validGoalMilestone()
+              && request.resource.data.revision == 1
+              && request.resource.data.createdAt == request.time
+              && request.resource.data.updatedAt == request.time;
+            allow update: if hasInternship(userId, internshipId)
+              && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId))
+              && validGoalMilestone()
+              && request.resource.data.createdAt == resource.data.createdAt
+              && request.resource.data.revision == resource.data.revision + 1
+              && request.resource.data.updatedAt == request.time;
+            allow delete: if hasInternship(userId, internshipId)
+              && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId));
+          }
+
+          match /checkIns/{checkInId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId))
+              && validGoalCheckIn();
+            allow update, delete: if false;
+          }
+
+          match /evidence/{evidenceId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId))
+              && validGoalEvidence(userId, internshipId, goalId, evidenceId);
+            allow update, delete: if false;
+          }
+
+          match /activity/{activityId} {
+            allow read: if hasInternship(userId, internshipId);
+            allow create: if hasInternship(userId, internshipId)
+              && existsAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/goals/$(goalId))
+              && validGoalActivity();
+            allow update, delete: if false;
+          }
         }
 
         match /weeklyReviews/{weekStart} {
@@ -1210,6 +2101,19 @@ service cloud.firestore {
           allow read: if hasInternship(userId, internshipId);
           allow create: if hasInternship(userId, internshipId) && validDashboardEvent();
           allow update: if false;
+          allow delete: if hasInternship(userId, internshipId);
+        }
+
+        match /calendarEvents/{eventId} {
+          allow read: if hasInternship(userId, internshipId);
+          allow create: if hasInternship(userId, internshipId)
+            && validCalendarEvent()
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time;
+          allow update: if hasInternship(userId, internshipId)
+            && validCalendarEvent()
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1;
           allow delete: if hasInternship(userId, internshipId);
         }
 
@@ -1263,20 +2167,37 @@ service cloud.firestore {
             allow read: if hasInternship(userId, internshipId);
             allow create: if hasInternship(userId, internshipId)
               && validAttendanceSession()
-              && request.resource.data.checkOutAt == null
               && request.resource.data.activeBreakId == null
               && request.resource.data.breaksCount == 0
               && request.resource.data.createdAt == request.time
               && request.resource.data.updatedAt == request.time
-              && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.activeSessionId == sessionId;
+              && (
+                (request.resource.data.checkOutAt == null
+                  && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.activeSessionId == sessionId)
+                || (request.resource.data.checkOutAt is timestamp
+                  && request.resource.data.manualEntry == true
+                  && request.resource.data.correctionReason is string
+                  && request.resource.data.correctionReason.size() > 0
+                  && request.resource.data.correctionReason.size() <= 500
+                  && getAfter(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId)/attendanceDays/$(businessDate)).data.activeSessionId == null)
+              );
             allow update: if hasInternship(userId, internshipId)
               && validAttendanceSession()
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'checkOutAt', 'activeBreakId', 'breaksCount', 'updatedAt'
+                'checkInAt', 'checkOutAt', 'activeBreakId', 'breaksCount',
+                'originalCheckInAt', 'originalCheckOutAt', 'correctionReason', 'correctedAt', 'manualEntry', 'updatedAt'
               ])
-              && request.resource.data.checkInAt == resource.data.checkInAt
+              && (request.resource.data.diff(resource.data).affectedKeys().hasAny(['checkInAt'])
+                ? (request.resource.data.diff(resource.data).affectedKeys().hasAll([
+                    'originalCheckInAt', 'correctionReason', 'correctedAt'
+                  ])
+                  && request.resource.data.originalCheckInAt is timestamp
+                  && request.resource.data.correctionReason is string
+                  && request.resource.data.correctionReason.size() > 0
+                  && request.resource.data.correctionReason.size() <= 500
+                  && request.resource.data.correctedAt is timestamp)
+                : true)
               && request.resource.data.createdAt == resource.data.createdAt
-              && resource.data.checkOutAt == null
               && attendanceBreakPointerIsConsistent(userId, internshipId, businessDate, sessionId)
               && (
                 (request.resource.data.checkOutAt is timestamp
@@ -1286,6 +2207,23 @@ service cloud.firestore {
               )
               && request.resource.data.updatedAt == request.time;
             allow delete: if hasInternship(userId, internshipId);
+
+            match /corrections/{correctionId} {
+              allow read: if hasInternship(userId, internshipId);
+              allow create: if hasInternship(userId, internshipId)
+                && request.resource.data.keys().hasOnly([
+                  'revision', 'actorUid', 'reason', 'before', 'after', 'createdAt'
+                ])
+                && request.resource.data.revision is int
+                && request.resource.data.actorUid == request.auth.uid
+                && request.resource.data.reason is string
+                && request.resource.data.reason.size() > 0
+                && request.resource.data.reason.size() <= 500
+                && request.resource.data.before is map
+                && request.resource.data.after is map
+                && request.resource.data.createdAt == request.time;
+              allow update, delete: if false;
+            }
 
             match /breaks/{breakId} {
               allow read: if hasInternship(userId, internshipId);

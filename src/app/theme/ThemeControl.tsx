@@ -1,4 +1,5 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Check, ChevronDown, Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
 import type { ThemePreference } from "./appearance";
 
@@ -11,36 +12,73 @@ const options: Array<{ value: ThemePreference; label: string; Icon: typeof Sun }
 export function ThemeControl() {
   const { preference, setPreference, syncError } = useTheme();
   const activeIndex = options.findIndex(({ value }) => value === preference);
+  const currentOption = options[activeIndex] ?? options[0];
+  const CurrentIcon = currentOption.Icon;
+  const [open, setOpen] = useState(false);
+  const controlId = useId();
+  const controlRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function closeOnOutsidePointer(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Node && !controlRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    }
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function choosePreference(value: ThemePreference) {
+    setPreference(value);
+    setOpen(false);
+    buttonRef.current?.focus();
+  }
 
   return (
-    <div>
-      <div className="theme-control-track relative isolate grid w-[120px] grid-cols-3 rounded-lg border border-slate-200 bg-slate-100 p-0.5 sm:w-[198px]" role="group" aria-label="Theme preference">
-        <span className="theme-control-indicator" data-position={activeIndex} aria-hidden="true" />
+    <div className="theme-control" ref={controlRef}>
+      <button
+        ref={buttonRef}
+        className="theme-control__trigger"
+        type="button"
+        aria-label={`Appearance: ${currentOption.label}`}
+        aria-expanded={open}
+        aria-controls={controlId}
+        title={`Appearance: ${currentOption.label}`}
+        onClick={() => setOpen((isOpen) => !isOpen)}
+      >
+        <CurrentIcon size={17} aria-hidden="true" />
+        <span className="theme-control__current">{currentOption.label}</span>
+        <ChevronDown className="theme-control__chevron" size={13} aria-hidden="true" />
+      </button>
+      <div id={controlId} className="theme-control__popover" role="group" aria-label="Choose appearance" hidden={!open}>
+        <p className="theme-control__label">Appearance</p>
         {options.map(({ value, label, Icon }) => (
           <button
             key={value}
-            className={`relative z-10 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-2 sm:text-xs ${
-              preference === value ? "text-navy" : "text-slate-600 hover:text-navy"
-            }`}
+            className="theme-control__option"
             type="button"
-            aria-label={`${label} theme`}
             aria-pressed={preference === value}
-            title={`${label} theme`}
-            onClick={(event) => {
-              const bounds = event.currentTarget.getBoundingClientRect();
-              document.documentElement.style.setProperty(
-                "--theme-transition-x",
-                `${event.clientX || bounds.left + bounds.width / 2}px`
-              );
-              document.documentElement.style.setProperty(
-                "--theme-transition-y",
-                `${event.clientY || bounds.top + bounds.height / 2}px`
-              );
-              setPreference(value);
-            }}
+            onClick={() => choosePreference(value)}
           >
-            <Icon size={15} aria-hidden="true" />
-            <span className="hidden sm:inline">{label}</span>
+            <Icon size={17} aria-hidden="true" />
+            <span>{label}</span>
+            {preference === value && <Check className="theme-control__check" size={16} aria-hidden="true" />}
           </button>
         ))}
       </div>

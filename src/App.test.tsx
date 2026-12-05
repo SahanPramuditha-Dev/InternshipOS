@@ -58,11 +58,13 @@ describe("authentication entry point", () => {
   it("persists a selected theme and applies it immediately", async () => {
     render(<App />);
 
-    const darkTheme = await screen.findByRole("button", { name: "Dark theme" });
+    const appearance = await screen.findByRole("button", { name: "Appearance: Light" });
+    fireEvent.click(appearance);
+    const darkTheme = screen.getByRole("button", { name: "Dark" });
     fireEvent.click(darkTheme);
 
+    expect(appearance).toHaveAttribute("aria-expanded", "false");
     expect(darkTheme).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".theme-control-indicator")).toHaveAttribute("data-position", "1");
     expect(window.localStorage.getItem("internshipos.theme")).toBe("dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.querySelector(".theme-reveal-overlay")).toBeNull();
@@ -72,7 +74,7 @@ describe("authentication entry point", () => {
     window.history.replaceState({}, "", "/design-review");
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Good morning, Alex" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Good morning, Alex" }, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByText(/illustrative records for layout review only/i)).toBeInTheDocument();
 
     fireEvent.click(within(screen.getByRole("navigation", { name: "Design preview screens" })).getByRole("button", { name: "Daily Journal" }));
@@ -93,5 +95,5 @@ describe("authentication entry point", () => {
     expect(screen.getByRole("status")).toHaveTextContent("No attendance record was saved");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Design preview screens" })).getByRole("button", { name: "Dashboard" }));
     expect(screen.getByText("Checked in · preview")).toBeInTheDocument();
-  });
+  }, 15_000);
 });

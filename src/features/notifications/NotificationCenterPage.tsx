@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Bell, Check, CircleAlert, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
+import { AppSelect } from "../../app/AppSelect";
+import { useConfirm } from "../../app/ConfirmProvider";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import { useAuth } from "../auth/AuthProvider";
 import { getUserProfile } from "../auth/profile";
@@ -13,6 +15,7 @@ import {
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  snoozeNotification,
   type NotificationCategory,
   type NotificationFilter,
   type NotificationRecord
@@ -41,6 +44,7 @@ export function NotificationCenterPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [category, setCategory] = useState<NotificationCategory | "all">("all");
   const [search, setSearch] = useState("");
@@ -72,7 +76,20 @@ export function NotificationCenterPage() {
   });
 
   const notifications = query.data?.pages.flatMap((page) => page.items) ?? [];
+  useEffect(() => {
+    const snoozedUntil = notifications
+      .map((notification) => notification.snoozeUntil?.toMillis())
+      .filter((value): value is number => typeof value === "number")
+      .filter((value) => value > Date.now())
+      .sort((left, right) => left - right)[0];
+    if (!snoozedUntil) return;
+    const timer = window.setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: ["notifications", user?.uid] });
+    }, Math.min(snoozedUntil - Date.now() + 25, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [notifications, queryClient, user?.uid]);
   const visibleNotifications = notifications.filter((notification) => {
+    if (notification.snoozeUntil && notification.snoozeUntil.toMillis() > Date.now()) return false;
     if (category !== "all" && notification.category !== category) return false;
     const searchText = search.trim().toLocaleLowerCase();
     return !searchText
@@ -80,9 +97,14 @@ export function NotificationCenterPage() {
       || notification.message.toLocaleLowerCase().includes(searchText);
   });
 
-  async function runAction(notification: NotificationRecord, action: "read" | "archive" | "delete") {
+  async function runAction(notification: NotificationRecord, action: "read" | "archive" | "delete" | "snooze") {
     if (!user) return;
-    if (action === "delete" && !window.confirm("Delete this notification permanently?")) return;
+    if (action === "delete" && !await confirm({
+      title: "Delete notification?",
+      message: "This notification will be permanently deleted.",
+      confirmLabel: "Delete notification",
+      tone: "danger"
+    })) return;
     setBusyNotificationId(notification.id);
     setActionError("");
     try {
@@ -92,6 +114,7 @@ export function NotificationCenterPage() {
       if (action === "read") await markNotificationRead(firestore, user.uid, notification.id);
       if (action === "archive") await archiveNotification(firestore, user.uid, notification.id);
       if (action === "delete") await deleteNotification(firestore, user.uid, notification.id);
+      if (action === "snooze") await snoozeNotification(firestore, user.uid, notification.id, new Date(Date.now() + 60 * 60 * 1000));
       await queryClient.invalidateQueries({ queryKey: ["notifications", user.uid] });
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : "The notification could not be updated.");
@@ -127,8 +150,8 @@ export function NotificationCenterPage() {
   }
 
   return (
-    <NotificationPageLayout title="Notification Center">
-      <p className="mt-2 text-sm text-slate-600">Your private, in-app updates. Times are shown in {timezone ?? "your profile timezone"}.</p>
+    <NotificationPageLayout title="Notification Center" area="notifications">
+      <p className="page-description mt-2">Your private, in-app updates. Times are shown in {timezone ?? "your profile timezone"}.</p>
       {profileQuery.error && <p className="mt-3 break-words rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800 [overflow-wrap:anywhere]" role="alert">Your timezone could not be loaded: {profileQuery.error instanceof Error ? profileQuery.error.message : "Try again."}</p>}
 
       <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
@@ -144,27 +167,26 @@ export function NotificationCenterPage() {
         </label>
         <label className="grid gap-1 text-xs font-semibold text-slate-600">
           Category
-          <select
+          <AppSelect
             className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
             value={category}
             onChange={(event) => setCategory(event.target.value as NotificationCategory | "all")}
           >
             <option value="all">All categories</option>
             {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </AppSelect>
         </label>
       </div>
       <p className="mt-2 text-xs text-slate-500">Search covers notifications loaded so far. Load older records to include them.</p>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Notification views">
+        <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Notification filters">
           {filters.map((item) => (
             <button
               key={item.value}
               className={`min-h-9 rounded-lg px-3 text-sm font-medium ${filter === item.value ? "bg-white text-navy shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
               type="button"
-              role="tab"
-              aria-selected={filter === item.value}
+              aria-pressed={filter === item.value}
               onClick={() => setFilter(item.value)}
             >
               {item.label}
@@ -231,6 +253,11 @@ export function NotificationCenterPage() {
                       {filter !== "archived" && (
                         <button className="min-h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="button" disabled={busyNotificationId === notification.id} onClick={() => void runAction(notification, "archive")}>
                           <Archive className="mr-1 inline" size={13} aria-hidden="true" /> Archive
+                        </button>
+                      )}
+                      {filter !== "archived" && (
+                        <button className="min-h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="button" disabled={busyNotificationId === notification.id} onClick={() => void runAction(notification, "snooze")}>
+                          Snooze 1 hour
                         </button>
                       )}
                       <button className="min-h-9 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-60" type="button" disabled={busyNotificationId === notification.id} onClick={() => void runAction(notification, "delete")}>

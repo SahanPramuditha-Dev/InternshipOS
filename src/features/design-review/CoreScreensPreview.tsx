@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -7,6 +7,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   Clock3,
   Code2,
@@ -24,6 +26,7 @@ import {
   Video
 } from "lucide-react";
 import { ThemeControl } from "../../app/theme/ThemeControl";
+import { AppSelect } from "../../app/AppSelect";
 
 type Screen = "dashboard" | "journal" | "tasks" | "attendance";
 type ActivityCategory = "Development" | "Meeting" | "Learning" | "Testing" | "Unplanned";
@@ -73,6 +76,12 @@ const screens: Array<{ id: Screen; label: string; Icon: typeof LayoutDashboard }
 
 export function CoreScreensPreview() {
   const [screen, setScreen] = useState<Screen>("dashboard");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("internshipos:sidebar-collapsed") === "true"
+  );
+  useEffect(() => {
+    window.localStorage.setItem("internshipos:sidebar-collapsed", String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
   const [activities, setActivities] = useState(initialActivities);
   const [tasks, setTasks] = useState(initialTasks);
   const [activityFormOpen, setActivityFormOpen] = useState(false);
@@ -145,29 +154,42 @@ export function CoreScreensPreview() {
         Skip to content
       </a>
       <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
-          <a href="/" className="flex min-h-16 items-center gap-2.5 border-b border-slate-200 px-5" aria-label="InternshipOS home">
-            <img className="size-8" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
-            <span className="font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>
-          </a>
+        <aside className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-60"}`}>
+          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
+            <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
+              <img className="size-8 shrink-0" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
+              {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
+            </a>
+            <button
+              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
+              type="button"
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!sidebarCollapsed}
+              onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+            >
+              {sidebarCollapsed ? <ChevronRight size={15} strokeWidth={2} aria-hidden="true" /> : <ChevronLeft size={15} strokeWidth={2} aria-hidden="true" />}
+            </button>
+          </div>
           <div className="px-3 pt-5">
-            <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Workspace preview</p>
+            {!sidebarCollapsed && <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Workspace preview</p>}
             <nav className="mt-2 grid gap-1" aria-label="Design preview screens">
               {screens.map(({ id, label, Icon }) => (
                 <button
                   key={id}
-                  className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${screen === id ? "bg-blue-50 font-semibold text-blue-800" : "text-slate-600 hover:bg-slate-50 hover:text-navy"}`}
+                  className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "justify-center px-0" : ""} ${screen === id ? "bg-blue-50 font-semibold text-blue-800" : "text-slate-600 hover:bg-slate-50 hover:text-navy"}`}
                   type="button"
                   aria-current={screen === id ? "page" : undefined}
+                  aria-label={label}
+                  title={sidebarCollapsed ? label : undefined}
                   onClick={() => navigate(id)}
                 >
                   <Icon size={17} aria-hidden="true" />
-                  {label}
+                  {!sidebarCollapsed && label}
                 </button>
               ))}
             </nav>
           </div>
-          <div className="mt-auto border-t border-slate-200 p-4">
+          <div className={`mt-auto border-t border-slate-200 p-4 ${sidebarCollapsed ? "sr-only" : ""}`}>
             <div className="flex items-start gap-2 rounded-lg bg-slate-50 p-3">
               <ShieldCheck className="mt-0.5 shrink-0 text-teal-700" size={16} aria-hidden="true" />
               <p className="text-xs leading-5 text-slate-600">Private by default. Records in this preview are illustrative only.</p>
@@ -447,15 +469,15 @@ function JournalScreen({
                   <input className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="title" required maxLength={120} placeholder="What did you work on?" autoFocus />
                 </label>
                 <label className="grid gap-1.5 text-xs font-medium text-slate-700">Type
-                  <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="category">
+                  <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="category">
                     {(["Development", "Meeting", "Learning", "Testing", "Unplanned"] as ActivityCategory[]).map((category) => <option key={category}>{category}</option>)}
-                  </select>
+                  </AppSelect>
                 </label>
                 <label className="grid gap-1.5 text-xs font-medium text-slate-700">Related task (optional)
-                  <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="taskId" defaultValue="">
+                  <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="taskId" defaultValue="">
                     <option value="">No linked task</option>
                     {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
-                  </select>
+                  </AppSelect>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="grid gap-1.5 text-xs font-medium text-slate-700">Start
@@ -479,10 +501,10 @@ function JournalScreen({
               </div>
               <label className="flex min-h-9 items-center gap-2 self-start rounded-lg border border-slate-200 px-2.5 text-xs text-slate-600 sm:self-auto">
                 <span className="sr-only">Filter activities</span><Search size={14} aria-hidden="true" />
-                <select className="max-w-36 bg-transparent py-1 outline-none" value={selectedFilter} onChange={(event) => setSelectedFilter(event.target.value)} aria-label="Filter activities">
+                <AppSelect className="max-w-36 bg-transparent py-1 outline-none" value={selectedFilter} onChange={(event) => setSelectedFilter(event.target.value)} aria-label="Filter activities">
                   <option>All activities</option>
                   {(["Development", "Meeting", "Learning", "Testing", "Unplanned"] as ActivityCategory[]).map((category) => <option key={category}>{category}</option>)}
-                </select>
+                </AppSelect>
               </label>
             </div>
             {filtered.length === 0 ? <EmptyState title="No activities match this filter" description="Choose another activity type to see the rest of the day." /> : (
@@ -540,8 +562,8 @@ function TasksScreen({
 
   return (
     <div className="grid gap-6">
-      <PageIntro eyebrow="TASKS" title="Make progress visible." description="Keep ownership, priority, and next steps clear without losing the work behind each task." action={<button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" type="button" onClick={() => onFormOpenChange(!formOpen)}><Plus size={17} aria-hidden="true" /> New task</button>} />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <PageIntro eyebrow="TASKS" title="Keep the next step clear." description="Keep ownership, priority, and next steps clear without losing the work behind each task." action={<button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600" type="button" onClick={() => onFormOpenChange(!formOpen)}><Plus size={17} aria-hidden="true" /> New task</button>} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <StatCard label="Open tasks" value={`${tasks.filter((task) => task.status !== "Done").length}`} note="Across all statuses" icon={<ListTodo size={17} />} />
         <StatCard label="Due today" value={`${tasks.filter((task) => task.due === "Today" && task.status !== "Done").length}`} note="Needs your attention" icon={<Clock3 size={17} />} />
         <StatCard label="Completed tasks" value={`${tasks.filter((task) => task.status === "Done").length}`} note="From your task list" icon={<CheckCircle2 size={17} />} />
@@ -708,10 +730,10 @@ function ActivityRow({ activity }: { activity: Activity }) {
     <article className="relative grid grid-cols-[65px_minmax(0,1fr)] gap-3 border-l border-slate-200 pb-5 pl-4 last:border-l-transparent last:pb-0 sm:grid-cols-[78px_minmax(0,1fr)] sm:gap-4">
       <span className="absolute -left-[5px] top-1.5 size-2.5 rounded-full border-2 border-white bg-blue-700" aria-hidden="true" />
       <div className="pt-0.5 text-xs tabular-nums text-slate-500">{formatTime(activity.start)}<span className="block text-[10px] text-slate-400">{formatTime(activity.end)}</span></div>
-      <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3.5 sm:p-4">
+      <div className="min-w-0 border-b border-slate-200 pb-3 last:border-0 sm:pb-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 items-start gap-2.5">
-            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-800"><Icon size={15} aria-hidden="true" /></span>
+            <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-700"><Icon size={15} aria-hidden="true" /></span>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-navy">{activity.title}</h3>
               <p className="mt-1 text-xs leading-5 text-slate-600">{activity.description}</p>
@@ -719,7 +741,7 @@ function ActivityRow({ activity }: { activity: Activity }) {
           </div>
           <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600">{formatDuration(activity.start, activity.end)}</span>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-[10px] font-medium text-slate-500">{activity.category}</span>
           {activity.task && <><span className="text-slate-300" aria-hidden="true">·</span><span className="text-[10px] text-blue-800">{activity.task}</span></>}
           {activity.unplanned && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">Unplanned</span>}

@@ -1,7 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { buildCumulativeHoursData, getDashboardDateRange, startOfWeek } from "./dashboardCalculations";
+import { buildCumulativeHoursData, getDashboardDateRange, getScheduledWorkdayProgress, resolveScheduledDayType, startOfWeek } from "./dashboardCalculations";
 
 describe("dashboard date ranges", () => {
+  it("keeps scheduled workday progress within the internship dates", () => {
+    expect(getScheduledWorkdayProgress(
+      "2026-12-07",
+      "2026-12-11",
+      "2026-12-09",
+      [1, 2, 3, 4, 5]
+    )).toEqual({ elapsed: 3, total: 5, percent: 60 });
+
+    expect(getScheduledWorkdayProgress(
+      "2026-12-07",
+      "2026-12-11",
+      "2026-12-14",
+      [1, 2, 3, 4, 5]
+    )).toEqual({ elapsed: 5, total: 5, percent: 100 });
+
+    expect(getScheduledWorkdayProgress(
+      "2026-12-07",
+      "2026-12-11",
+      "2026-12-06",
+      [1, 2, 3, 4, 5]
+    )).toEqual({ elapsed: 0, total: 5, percent: 0 });
+  });
+
+  it("uses exceptions and schedule snapshots consistently for today's day type", () => {
+    expect(resolveScheduledDayType(
+      "2026-12-05",
+      { scheduledWeekdays: [1, 2, 3, 4, 5] },
+      [],
+      []
+    )).toBe("nonWorkingDay");
+
+    expect(resolveScheduledDayType(
+      "2026-12-05",
+      { scheduledWeekdays: [1, 2, 3, 4, 5] },
+      [],
+      [{ date: "2026-12-05", type: "specialWorkingDay" }]
+    )).toBe("work");
+
+    expect(resolveScheduledDayType(
+      "2026-12-05",
+      { scheduledWeekdays: [1, 2, 3, 4, 5] },
+      [{ effectiveFrom: "2026-12-01", scheduledWeekdays: [1, 2, 3, 4, 5, 6], workingHoursPerDay: 8 }],
+      []
+    )).toBe("work");
+  });
   it("uses Monday-based calendar weeks without local-time drift", () => {
     expect(startOfWeek("2026-12-06")).toBe("2026-11-30");
     expect(getDashboardDateRange("2026-12-06", "lastWeek", { start: "", end: "" }))

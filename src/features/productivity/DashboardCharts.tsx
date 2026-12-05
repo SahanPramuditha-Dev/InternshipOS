@@ -44,7 +44,7 @@ export function CumulativeHoursChart({ data }: { data: CumulativeHoursDatum[] })
               contentStyle={tooltipStyle}
             />
             <Line type="monotone" dataKey="actualMinutes" name="Actual logged" stroke="var(--accent)" strokeWidth={3} dot={{ r: 3, fill: "var(--surface)", stroke: "var(--accent)", strokeWidth: 2 }} activeDot={{ r: 5, fill: "var(--accent)" }} />
-            <Line type="monotone" dataKey="expectedMinutes" name="Scheduled" stroke="var(--warning-text)" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
+            <Line type="monotone" dataKey="expectedMinutes" name="Scheduled" stroke="var(--chart-target)" strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -83,7 +83,7 @@ export function WeeklyHoursChart({ data, targetMinutes }: { data: HoursChartDatu
               contentStyle={tooltipStyle}
             />
             <Bar dataKey="minutes" name="Recorded time" fill="var(--accent)" radius={[5, 5, 0, 0]} maxBarSize={38} />
-            {targetMinutes > 0 && <ReferenceLine y={targetMinutes} stroke="var(--warning-text)" strokeWidth={1.5} strokeDasharray="5 4" />}
+            {targetMinutes > 0 && <ReferenceLine y={targetMinutes} stroke="var(--chart-target)" strokeWidth={1.5} strokeDasharray="5 4" />}
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -143,7 +143,7 @@ const tooltipStyle = {
   background: "var(--surface)",
   color: "var(--text-primary)",
   fontSize: 11,
-  boxShadow: "0 8px 24px rgb(15 23 42 / 10%)"
+  boxShadow: "0 8px 24px rgb(0 0 0 / 10%)"
 };
 
 function formatAxisDate(value: string, compact = false): string {

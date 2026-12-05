@@ -4,16 +4,16 @@ This roadmap supersedes the earlier sequencing in [docs/implementation-plan.md](
 
 ## Current release decision
 
-**Release status: blocked.** Phase 0 audit artifacts are being established. Authentication and internship workflows exist, but the complete product requirements are not implemented. See [IMPLEMENTATION_AUDIT.md](./IMPLEMENTATION_AUDIT.md) and the phase gates below.
+**Release status: blocked.** Phase 0 audit artifacts are established, but operational gaps remain. Authentication and internship workflows exist, but the complete product requirements are not implemented. See [IMPLEMENTATION_AUDIT.md](./IMPLEMENTATION_AUDIT.md) and the phase gates below.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Repository audit, architecture/data/security baselines, environments, reusable foundation | In progress: source audit and baseline test run complete; operational foundation still missing |
+| 0 | Repository audit, architecture/data/security baselines, environments, reusable foundation | Source audit, CI workflow, and local configuration baselines are present; hosted CI and production environment separation remain unverified |
 | 1 | Authentication, profile, internship lifecycle, actual dashboard data | Partial: authentication and internship lifecycle exist; dashboard is incomplete; security hardening/tests remain |
-| 2 | Daily Journal, Tasks, Attendance, Activity Timeline, Calendar | Not started |
-| 3 | Skills/Learning, Goals, Knowledge Vault, Meetings/Feedback, Achievement Portfolio | Not started |
-| 4 | Reports/Analytics, Search, Quick Capture, Command Palette, Notifications, richer exports | Partial: in-app lifecycle center/preferences started; integrations and other productivity modules remain |
-| 5 | Offline sync, performance/cost, security/accessibility, CI, deployment, monitoring, release validation | Not started |
+| 2 | Daily Journal, Tasks, Attendance, Activity Timeline, Calendar | V1 workflows are implemented with persistent records and focused tests; deeper offline conflict handling, calendar recurrence/conflict warnings, and drag rescheduling remain |
+| 3 | Skills/Learning, Goals, Knowledge Vault, Meetings/Feedback, Achievement Portfolio | In progress: Skills & Learning V1 and Goals & Milestones V1 use existing internship-scoped records; goal editing, status filters, milestone completion, and paginated loading are implemented. Private skill evidence attachments are scoped by UID, account export includes metadata, and deletion removes UID-scoped Storage objects. Knowledge Vault, Meetings/Feedback, portfolio, portable file export, and broader integrations remain |
+| 4 | Reports/Analytics, Search, Quick Capture, Command Palette, Notifications, richer exports | Partial: record-based reports and notification center/preferences/reminders exist; global search, Quick Capture, command palette, push, digests, and richer exports remain |
+| 5 | Offline sync, performance/cost, security/accessibility, CI, deployment, monitoring, release validation | In progress: task summary overdue count now uses a server-side aggregate instead of reading every matching task document |
 
 ## Phase 0 - Audit and foundation
 
@@ -61,14 +61,16 @@ Sequence by shared data dependencies:
 2. **Local drafts and conflict protocol:** UID-scoped IndexedDB drafts, debounced changes, explicit local-vs-cloud status, base revisions, retry, conflict comparison and resolution. Never mark a local draft as cloud-saved.
 3. **Tasks:** persistent task CRUD, source/assigner/instructions/outcome/evidence metadata, priority/status/deadlines, history, filters, and task links from activities.
 4. **Attendance:** separate day/session model with check-in/out, breaks, overnight shifts, leave/holiday/absence, local-time/DST handling, correction reasons and immutable revisions.
-5. **Calendar:** only actual journal, task, attendance, goal, and meeting dates; scoped range queries and accessible list alternative.
+5. **Calendar:** month/week/day/agenda views, scoped task/attendance/event/milestone queries, derived internship workdays, accessible category filters, and owner-scoped independent event CRUD. Reminder delivery, recurrence, drag rescheduling, conflict detection, and paginated agenda remain follow-up work.
 
 **Gate:** emulator-backed authorization and CRUD; offline draft/reload recovery; conflict tests; overlap and timezone tests; task time derived only from linked activities; attendance time calculated separately from activity time; responsive and keyboard workflows.
 
 ## Phase 3 - Learning and development
 
-- Skills, categories, proficiency targets, learning activities/resources, certification records, and append-only progress events.
-- Goals/objectives/milestones with deadlines and explicit source links.
+- **Skills & Learning V1:** manage existing internship-scoped skills, categories, five-level self-assessments and append-only assessment history, paginated learning activities and paths, milestones, linked evidence, and optional private Storage attachments. Skills connect to Calendar learning activity entries; learning activities can link to task and journal identifiers. Updates remain explicit self-assessments and never derive proficiency from hours or activity counts. An Auth/Firestore/Storage-emulator Playwright workflow now verifies skill creation, learning without proficiency inflation, private evidence upload/download, assessment history, and export metadata.
+- **Remaining Skills work:** include uploaded file bytes in a portable export; validate all cross-module links against source ownership; and integrate with Knowledge Vault, achievements, reports, and Career Development when those modules ship.
+- **Goals & Milestones V1:** create/edit/archive existing internship-scoped goals, set target dates, manage and complete milestones, and browse with search/status filters using bounded paginated Firestore reads. Existing task, journal, weekly reflection, and Calendar integrations continue to reference original goal records.
+- **Remaining Goals work:** add reminder delivery, project/evidence-specific links, goal analytics, and broader achievement/report integrations.
 - Knowledge Vault with plain-text/code notes first, tag/category search, trash, and related record links.
 - Meetings and supervisor feedback with decisions, action items, follow-ups, strengths, improvement actions, and history.
 - Achievement/portfolio records based on user-authored evidence and links.
@@ -90,6 +92,7 @@ Sequence by shared data dependencies:
 
 - App Check rollout, Rules and callable abuse controls, account deletion including any later Storage objects, export completeness, account-switch/cache cleanup.
 - Defined Firestore/IndexedDB cache ownership, synchronization retries, conflict handling, network recovery, and pending-write safeguards.
+- Profile Firestore reads/writes before optimizing further; prioritize bounded/paginated reads and aggregate counts, and add required indexes and regression tests with each query change. Do not introduce duplicate counters until their write amplification and consistency costs are measured.
 - CI, production build analysis, accessibility checks, keyboard-only testing, supported viewport/browser matrix, Lighthouse/performance budgets, and error monitoring.
 - Production Firebase project, rules/indexes/functions deployment, billing budget, backup/recovery plan, privacy disclosures, rollback, incident contacts, and release checklist.
 - PWA only after private-data caching policy and offline guarantees are verified.

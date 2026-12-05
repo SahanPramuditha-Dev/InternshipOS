@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
-import { ArrowUpRight, BriefcaseBusiness, CalendarDays, Clock3, Pencil, Plus, Users } from "lucide-react";
+import { ArrowUpRight, BriefcaseBusiness, CalendarDays, CheckCircle2, Clock3, GraduationCap, ListChecks, Pencil, Plus, Target, Users } from "lucide-react";
+import { AppSelect } from "../../app/AppSelect";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import {
   listDashboardGoals,
@@ -24,6 +25,8 @@ import {
   type InternshipResponsibility,
   type InternshipReview,
   type ScheduleException,
+  type LeaveRequest,
+  type OvertimeRequest,
   type WorkspaceCollection,
   type WorkspaceRecord
 } from "./internshipWorkspaceService";
@@ -50,6 +53,8 @@ interface WorkspaceRecords {
   milestones: InternshipMilestone[];
   scheduleExceptions: ScheduleException[];
   reviews: InternshipReview[];
+  leaveRequests: LeaveRequest[];
+  overtimeRequests: OvertimeRequest[];
   nextCursors: Partial<Record<RecordCollection, QueryDocumentSnapshot | null>>;
   goals: DashboardGoal[];
   skills: DashboardSkill[];
@@ -109,13 +114,15 @@ export function InternshipWorkspace({
       const eventStart = internship.startDate > shiftDate(currentDate, -365)
         ? internship.startDate
         : shiftDate(currentDate, -365);
-      const [objectives, responsibilities, contacts, milestones, scheduleExceptions, reviews, goals, skills, tasks, events, feedback] = await Promise.all([
+      const [objectives, responsibilities, contacts, milestones, scheduleExceptions, reviews, leaveRequests, overtimeRequests, goals, skills, tasks, events, feedback] = await Promise.all([
         listInternshipWorkspaceRecords<InternshipObjective>(firestore, uid, internship.id, "objectives"),
         listInternshipWorkspaceRecords<InternshipResponsibility>(firestore, uid, internship.id, "responsibilities"),
         listInternshipWorkspaceRecords<InternshipContact>(firestore, uid, internship.id, "contacts"),
         listInternshipWorkspaceRecords<InternshipMilestone>(firestore, uid, internship.id, "milestones"),
         listInternshipWorkspaceRecords<ScheduleException>(firestore, uid, internship.id, "scheduleExceptions"),
         listInternshipWorkspaceRecords<InternshipReview>(firestore, uid, internship.id, "reviews"),
+        listInternshipWorkspaceRecords<LeaveRequest>(firestore, uid, internship.id, "leaveRequests"),
+        listInternshipWorkspaceRecords<OvertimeRequest>(firestore, uid, internship.id, "overtimeRequests"),
         listDashboardGoals(firestore, uid, internship.id),
         listDashboardSkills(firestore, uid, internship.id),
         listTasks(firestore, uid, internship.id),
@@ -129,12 +136,16 @@ export function InternshipWorkspace({
         milestones: milestones.items,
         scheduleExceptions: scheduleExceptions.items,
         reviews: reviews.items,
+        leaveRequests: leaveRequests.items,
+        overtimeRequests: overtimeRequests.items,
         nextCursors: {
           objectives: objectives.nextCursor,
           responsibilities: responsibilities.nextCursor,
           contacts: contacts.nextCursor,
           milestones: milestones.nextCursor,
           scheduleExceptions: scheduleExceptions.nextCursor,
+          leaveRequests: leaveRequests.nextCursor,
+          overtimeRequests: overtimeRequests.nextCursor,
           reviews: reviews.nextCursor
         },
         goals, skills, tasks, events, feedback
@@ -189,7 +200,30 @@ export function InternshipWorkspace({
       record = {
         id, revision, date: String(data.get("date") ?? ""),
         type: String(data.get("type") ?? "holiday") as ScheduleException["type"],
+        note: String(data.get("note") ?? ""),
+        leaveType: String(data.get("leaveType") ?? "annual") as ScheduleException["leaveType"],
+        approvalStatus: String(data.get("approvalStatus") ?? "requested") as ScheduleException["approvalStatus"],
+        halfDay: data.get("halfDay") === "on"
+      };
+    } else if (formCollection === "leaveRequests") {
+      record = {
+        id, revision,
+        startDate: String(data.get("startDate") ?? ""),
+        endDate: String(data.get("endDate") ?? ""),
+        leaveType: String(data.get("leaveType") ?? "annual") as LeaveRequest["leaveType"],
+        status: String(data.get("status") ?? "requested") as LeaveRequest["status"],
+        halfDay: data.get("halfDay") === "on",
         note: String(data.get("note") ?? "")
+      };
+    } else if (formCollection === "overtimeRequests") {
+      record = {
+        id, revision,
+        date: String(data.get("date") ?? ""),
+        minutes: Number(data.get("minutes") ?? 0),
+        reason: String(data.get("reason") ?? ""),
+        source: String(data.get("source") ?? "voluntary") as OvertimeRequest["source"],
+        approvalStatus: String(data.get("approvalStatus") ?? "requested") as OvertimeRequest["approvalStatus"],
+        compensationStatus: String(data.get("compensationStatus") ?? "pending") as OvertimeRequest["compensationStatus"]
       };
     } else {
       record = {
@@ -280,6 +314,11 @@ export function InternshipWorkspace({
     : Math.min(calendarDays, daysBetween(internship.startDate, progressDate) + 1);
   const timeProgress = Math.round(elapsedDays / calendarDays * 100);
   const canEdit = internship.status === "notStarted" || internship.status === "active";
+  const journeyNote = internship.status === "completed"
+    ? `Completed ${formatDate(actualCompletionDate ?? internship.endDate)}`
+    : internship.status === "archived" ? "Placement archived"
+      : internship.status === "cancelled" ? "Placement cancelled"
+        : `${Math.max(0, calendarDays - elapsedDays)} days remaining`;
 
   useEffect(() => {
     const dialog = removeDialogRef.current;
@@ -291,19 +330,34 @@ export function InternshipWorkspace({
   return (
     <section className="internship-workspace mt-7" aria-labelledby="internship-workspace-heading">
       <header className="internship-workspace__identity">
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="internship-workspace__identity-main">
           <CompanyMark internship={internship} />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className={`internship-status internship-status--${internship.status}`}>{statusLabel}</span>
-              <span className="text-xs text-slate-500">{internship.type} · {humanArrangement(internship.workArrangement)}</span>
+              <span className="internship-workspace__type">{internship.type} · {humanArrangement(internship.workArrangement)}</span>
             </div>
-            <h2 id="internship-workspace-heading" className="mt-1 truncate font-display text-xl font-semibold text-navy">{internship.position}</h2>
-            <p className="mt-1 truncate text-sm text-slate-600">{internship.company}{internship.department ? ` · ${internship.department}` : ""}</p>
-            <p className="mt-1 text-xs text-slate-500">{formatDate(internship.startDate)} – {formatDate(internship.endDate)} · {internship.location || "Location not set"}</p>
+            <h2 id="internship-workspace-heading" className="internship-workspace__position">{internship.position}</h2>
+            <p className="internship-workspace__company">{internship.company}{internship.department ? ` · ${internship.department}` : ""}</p>
+            <p className="internship-workspace__dates"><CalendarDays size={14} aria-hidden="true" />{formatDate(internship.startDate)} – {formatDate(internship.endDate)} <span aria-hidden="true">·</span> {internship.location || "Location not set"}</p>
           </div>
         </div>
-        {canEdit && <button className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50" type="button" onClick={onEdit}><Pencil size={14} aria-hidden="true" /> Edit details</button>}
+        <div className="internship-workspace__journey">
+          <div
+            className="internship-workspace__journey-ring"
+            role="img"
+            aria-label={`${timeProgress}% of internship calendar duration elapsed`}
+            style={{ background: `conic-gradient(#f5f5f5 ${timeProgress}%, rgba(245, 245, 245, 0.2) ${timeProgress}% 100%)` }}
+          >
+            <span>{timeProgress}%</span>
+          </div>
+          <div>
+            <span className="internship-workspace__journey-label">YOUR PLACEMENT</span>
+            <strong>{elapsedDays} of {calendarDays} days</strong>
+            <small>{journeyNote}</small>
+          </div>
+        </div>
+        {canEdit && <button className="internship-workspace__edit" type="button" onClick={onEdit}><Pencil size={14} aria-hidden="true" /> Edit details</button>}
       </header>
 
       <nav className="internship-workspace__tabs" role="tablist" aria-label="Internship sections">
@@ -323,6 +377,22 @@ export function InternshipWorkspace({
           </button>
         ))}
       </nav>
+      <label className="internship-workspace__mobile-section-picker">
+        <span>Section</span>
+        <AppSelect
+          aria-label="Internship section"
+          value={tab}
+          onChange={(event) => {
+            const nextTab = tabs.find((item) => item.id === event.currentTarget.value);
+            if (!nextTab) return;
+            setTab(nextTab.id);
+            setFormCollection(null);
+            setEditing(null);
+          }}
+        >
+          {tabs.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </AppSelect>
+      </label>
 
       {error && <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800" role="alert">{error}</p>}
       {notice && <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">{notice}</p>}
@@ -334,7 +404,16 @@ export function InternshipWorkspace({
         </div>
       ) : records ? (
         <div id={`internship-panel-${tab}`} className="internship-workspace__content" role="tabpanel" aria-labelledby={`internship-tab-${tab}`}>
-          {tab === "overview" && <OverviewPanel internship={internship} actualCompletionDate={actualCompletionDate} progress={timeProgress} elapsedDays={elapsedDays} totalDays={calendarDays} records={records} summary={summary} />}
+          {tab === "overview" && <OverviewPanel
+            internship={internship}
+            actualCompletionDate={actualCompletionDate}
+            progress={timeProgress}
+            elapsedDays={elapsedDays}
+            totalDays={calendarDays}
+            records={records}
+            summary={summary}
+            onAddObjective={() => { setTab("objectives"); setFormCollection("objectives"); setEditing(null); }}
+          />}
           {tab === "objectives" && <RecordPanel
             title="Internship objectives"
             description="Track intended outcomes independently from elapsed internship time."
@@ -400,6 +479,12 @@ export function InternshipWorkspace({
             <div className="mt-8 border-t border-slate-200 pt-6">
               <RecordPanel title="Schedule exceptions" description="Record planned holidays, leave, non-working days, and one-off working days. These notes do not alter attendance records." collection="scheduleExceptions" records={records.scheduleExceptions} canEdit={canEdit} formCollection={formCollection} editing={editing} onAdd={() => { setFormCollection("scheduleExceptions"); setEditing(null); }} onEdit={(record) => { setFormCollection("scheduleExceptions"); setEditing(record); }} onRemove={(record) => setRemoveRequest({ collection: "scheduleExceptions", record })} onCancel={() => { setFormCollection(null); setEditing(null); }} onSubmit={submitRecord} saving={saving} hasMore={Boolean(records.nextCursors.scheduleExceptions)} loadingMore={loadingMore === "scheduleExceptions"} onLoadMore={() => void loadMore("scheduleExceptions")} />
             </div>
+            <div className="mt-8 border-t border-slate-200 pt-6">
+              <RecordPanel title="Leave requests" description="Preserve leave dates, approval decisions and half-day records separately from actual attendance." collection="leaveRequests" records={records.leaveRequests} canEdit={canEdit} formCollection={formCollection} editing={editing} onAdd={() => { setFormCollection("leaveRequests"); setEditing(null); }} onEdit={(record) => { setFormCollection("leaveRequests"); setEditing(record); }} onRemove={(record) => setRemoveRequest({ collection: "leaveRequests", record })} onCancel={() => { setFormCollection(null); setEditing(null); }} onSubmit={submitRecord} saving={saving} hasMore={Boolean(records.nextCursors.leaveRequests)} loadingMore={loadingMore === "leaveRequests"} onLoadMore={() => void loadMore("leaveRequests")} />
+            </div>
+            <div className="mt-8 border-t border-slate-200 pt-6">
+              <RecordPanel title="Overtime requests" description="Track duration, origin, approval and compensation without inventing approved overtime." collection="overtimeRequests" records={records.overtimeRequests} canEdit={canEdit} formCollection={formCollection} editing={editing} onAdd={() => { setFormCollection("overtimeRequests"); setEditing(null); }} onEdit={(record) => { setFormCollection("overtimeRequests"); setEditing(record); }} onRemove={(record) => setRemoveRequest({ collection: "overtimeRequests", record })} onCancel={() => { setFormCollection(null); setEditing(null); }} onSubmit={submitRecord} saving={saving} hasMore={Boolean(records.nextCursors.overtimeRequests)} loadingMore={loadingMore === "overtimeRequests"} onLoadMore={() => void loadMore("overtimeRequests")} />
+            </div>
           </>}
           {tab === "timeline" && <RecordPanel
             title="Internship timeline"
@@ -438,7 +523,7 @@ export function InternshipWorkspace({
       ) : null}
       <dialog
         ref={removeDialogRef}
-        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 backdrop:bg-slate-950/55 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
+        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
         aria-labelledby="remove-workspace-record-title"
         onCancel={(event) => {
           event.preventDefault();
@@ -475,7 +560,7 @@ export function InternshipWorkspace({
 }
 
 function OverviewPanel({
-  internship, actualCompletionDate, progress, elapsedDays, totalDays, records, summary
+  internship, actualCompletionDate, progress, elapsedDays, totalDays, records, summary, onAddObjective
 }: {
   internship: Internship;
   actualCompletionDate: string | null;
@@ -484,6 +569,7 @@ function OverviewPanel({
   totalDays: number;
   records: WorkspaceRecords;
   summary?: WorkspaceSummary;
+  onAddObjective: () => void;
 }) {
   const activities = summary?.activities ?? [];
   const tasks = summary?.tasks ?? [];
@@ -494,12 +580,12 @@ function OverviewPanel({
   return (
     <div className="grid gap-6">
       <div className="internship-workspace__metrics">
-        <Metric label="Time elapsed" value={`${elapsedDays} / ${totalDays} days`} note={`${progress}% of calendar duration`} />
-        <Metric label="Work hours" value={activities.length ? formatDuration(activities) : "—"} note={activities.length ? "Saved activity intervals · last 7 days" : "No activity intervals in this period"} />
-        <Metric label="Tasks completed" value={summary ? `${completedTasks} / ${tasks.length}` : "—"} note={tasks.length >= 100 ? "100 loaded · more may exist" : "From saved internship tasks"} />
-        <Metric label="Objectives" value={`${completedObjectives} / ${records.objectives.length}`} note="Completed objectives · total defined" />
-        <Metric label="Attendance" value={summary ? `${summary.attendanceDays.length}` : "—"} note="Saved day records · recent 7 days" />
-        <Metric label="Skills tracked" value={`${records.skills.length}`} note="Actual skill records for this internship" />
+        <Metric icon={<CalendarDays size={16} aria-hidden="true" />} label="Time elapsed" value={`${elapsedDays} / ${totalDays} days`} note={`${progress}% of calendar duration`} />
+        <Metric icon={<Clock3 size={16} aria-hidden="true" />} label="Work hours" value={activities.length ? formatDuration(activities) : "—"} note={activities.length ? "Saved activity intervals · last 7 days" : "No activity intervals in this period"} />
+        <Metric icon={<ListChecks size={16} aria-hidden="true" />} label="Tasks completed" value={summary ? `${completedTasks} / ${tasks.length}` : "—"} note={tasks.length >= 100 ? "100 loaded · more may exist" : "From saved internship tasks"} />
+        <Metric icon={<Target size={16} aria-hidden="true" />} label="Objectives" value={`${completedObjectives} / ${records.objectives.length}`} note="Completed objectives · total defined" />
+        <Metric icon={<CheckCircle2 size={16} aria-hidden="true" />} label="Attendance" value={summary ? `${summary.attendanceDays.length}` : "—"} note="Saved day records · recent 7 days" />
+        <Metric icon={<GraduationCap size={16} aria-hidden="true" />} label="Skills tracked" value={`${records.skills.length}`} note="Actual skill records for this internship" />
       </div>
       <div className="internship-workspace__overview-grid">
         <section>
@@ -516,12 +602,6 @@ function OverviewPanel({
             <Detail label="Actual completion" value={actualCompletionDate ? formatDate(actualCompletionDate) : "Not completed"} />
             <Detail label="Schedule" value={`${internship.scheduledWeekdays.length} days · ${internship.workingHoursPerDay}h/day`} />
           </dl>
-          <div className="mt-5">
-            <p className="flex justify-between gap-3 text-xs"><span>Time progress</span><span>{progress}% · elapsed time only</span></p>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Internship time elapsed" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-              <div className="h-full rounded-full bg-teal-600" style={{ width: `${progress}%` }} />
-            </div>
-          </div>
         </section>
         <section>
           <SectionHeading title="Progress and records" />
@@ -529,7 +609,7 @@ function OverviewPanel({
             <Link to="/journal"><span><strong>Journal</strong><small>{latestLog ? `Latest · ${formatDate(latestLog.businessDate)}` : "No recent entries"}</small></span><ArrowUpRight size={16} aria-hidden="true" /></Link>
             <Link to="/tasks"><span><strong>Tasks</strong><small>{tasks.length ? `${completedTasks} completed · ${tasks.length - completedTasks} remaining` : "No tasks loaded"}</small></span><ArrowUpRight size={16} aria-hidden="true" /></Link>
             <Link to="/attendance"><span><strong>Attendance</strong><small>{summary ? `${summary.attendanceDays.length} recorded days in recent view` : "Open attendance records"}</small></span><ArrowUpRight size={16} aria-hidden="true" /></Link>
-            <Link to="/dashboard"><span><strong>Skills &amp; goals</strong><small>{records.skills.length} skills · {records.goals.filter((goal) => goal.status === "active").length} active goals</small></span><ArrowUpRight size={16} aria-hidden="true" /></Link>
+            <Link to="/goals"><span><strong>Skills &amp; goals</strong><small>{records.skills.length} skills · {records.goals.filter((goal) => ["active", "not_started", "in_progress", "at_risk"].includes(goal.status)).length} active goals</small></span><ArrowUpRight size={16} aria-hidden="true" /></Link>
           </nav>
           {latestActivity.length > 0 && (
             <div className="mt-5">
@@ -551,7 +631,16 @@ function OverviewPanel({
               <small>{objective.status === "completed" ? "Completed" : `Target ${formatDate(objective.targetDate)}`}</small>
             </li>)}
           </ul>
-        ) : <p className="text-sm text-slate-500">No objectives recorded yet. Add them in the Objectives tab.</p>}
+        ) : (
+          <div className="internship-workspace__empty-objectives">
+            <span aria-hidden="true"><Target size={19} /></span>
+            <div>
+              <strong>Give this placement a direction</strong>
+              <p>Set one outcome you’d like to work toward. You can update it as you learn.</p>
+            </div>
+            <button type="button" onClick={onAddObjective}><Plus size={15} aria-hidden="true" /> Add an objective</button>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -695,6 +784,24 @@ function RecordPanel({
                 {canEdit && <RecordActions onEdit={() => onEdit(exception)} onRemove={() => onRemove(exception)} />}
               </li>;
             }
+            if (collection === "leaveRequests") {
+              const leave = record as LeaveRequest;
+              return <li key={leave.id} className="internship-workspace__record">
+                <div className="flex items-start justify-between gap-3"><h4>{formatDate(leave.startDate)} – {formatDate(leave.endDate)}</h4><span className="internship-workspace__tag">{leave.status}</span></div>
+                <p>{leave.leaveType} leave{leave.halfDay ? " · Half day" : ""}</p>
+                {leave.note && <p>{leave.note}</p>}
+                {canEdit && <RecordActions onEdit={() => onEdit(leave)} onRemove={() => onRemove(leave)} />}
+              </li>;
+            }
+            if (collection === "overtimeRequests") {
+              const overtime = record as OvertimeRequest;
+              return <li key={overtime.id} className="internship-workspace__record">
+                <div className="flex items-start justify-between gap-3"><h4>{formatDate(overtime.date)} · {overtime.minutes} minutes</h4><span className="internship-workspace__tag">{overtime.approvalStatus}</span></div>
+                <p>{overtime.reason}</p>
+                <p>{overtime.source === "supervisorRequested" ? "Supervisor requested" : "Voluntary"} · Compensation: {overtime.compensationStatus}</p>
+                {canEdit && <RecordActions onEdit={() => onEdit(overtime)} onRemove={() => onRemove(overtime)} />}
+              </li>;
+            }
             if (collection === "reviews") {
               const review = record as InternshipReview;
               return <li key={review.id} className="internship-workspace__record">
@@ -796,21 +903,27 @@ function WorkspaceRecordForm({
   const contact = collection === "contacts" ? initial as InternshipContact | null : null;
   const milestone = collection === "milestones" ? initial as InternshipMilestone | null : null;
   const exception = collection === "scheduleExceptions" ? initial as ScheduleException | null : null;
+  const leaveRequest = collection === "leaveRequests" ? initial as LeaveRequest | null : null;
+  const overtimeRequest = collection === "overtimeRequests" ? initial as OvertimeRequest | null : null;
   const review = collection === "reviews" ? initial as InternshipReview | null : null;
   const title = collection === "objectives" ? "Objective"
     : collection === "responsibilities" ? "Responsibility"
       : collection === "contacts" ? "Contact"
         : collection === "milestones" ? "Milestone"
-          : collection === "scheduleExceptions" ? "Schedule exception" : "Review";
+          : collection === "scheduleExceptions" ? "Schedule exception"
+            : collection === "leaveRequests" ? "Leave request"
+              : collection === "overtimeRequests" ? "Overtime request" : "Review";
   return (
     <form className="internship-workspace__form" onSubmit={onSubmit}>
       <h4>{initial ? `Edit ${title.toLowerCase()}` : `Add ${title.toLowerCase()}`}</h4>
-      <label>{collection === "contacts" ? "Name" : "Title"}<input name={collection === "contacts" ? "name" : "title"} defaultValue={objective?.title ?? responsibility?.title ?? contact?.name ?? milestone?.title ?? ""} maxLength={collection === "contacts" ? 120 : 160} required /></label>
+      {collection !== "leaveRequests" && collection !== "overtimeRequests" && collection !== "scheduleExceptions" && collection !== "reviews" && (
+        <label>{collection === "contacts" ? "Name" : "Title"}<input name={collection === "contacts" ? "name" : "title"} defaultValue={objective?.title ?? responsibility?.title ?? contact?.name ?? milestone?.title ?? ""} maxLength={collection === "contacts" ? 120 : 160} required /></label>
+      )}
       {collection === "objectives" && <>
         <label>Description<textarea name="description" rows={2} defaultValue={objective?.description ?? ""} maxLength={2000} /></label>
-        <div className="grid gap-3 sm:grid-cols-2"><label>Category<input name="category" defaultValue={objective?.category ?? ""} maxLength={80} /></label><label>Priority<select name="priority" defaultValue={objective?.priority ?? "medium"}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+        <div className="grid gap-3 sm:grid-cols-2"><label>Category<input name="category" defaultValue={objective?.category ?? ""} maxLength={80} /></label><label>Priority<AppSelect name="priority" defaultValue={objective?.priority ?? "medium"}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></AppSelect></label></div>
         <div className="grid gap-3 sm:grid-cols-2"><label>Start date<input type="date" name="startDate" defaultValue={objective?.startDate ?? dateOnly(new Date(), "UTC")} required /></label><label>Target date<input type="date" name="targetDate" defaultValue={objective?.targetDate ?? ""} required /></label></div>
-        <div className="grid gap-3 sm:grid-cols-3"><label>Status<select name="status" defaultValue={objective?.status ?? "notStarted"}><option value="notStarted">Not started</option><option value="inProgress">In progress</option><option value="onHold">On hold</option><option value="completed">Completed</option></select></label><label>Progress (%)<input type="number" name="progress" min={0} max={100} step={5} defaultValue={objective?.progress ?? 0} /></label><label>Supporting journal dates<input name="relatedJournalDates" placeholder="YYYY-MM-DD, ..." defaultValue={objective?.relatedJournalDates.join(", ") ?? ""} /></label></div>
+        <div className="grid gap-3 sm:grid-cols-3"><label>Status<AppSelect name="status" defaultValue={objective?.status ?? "notStarted"}><option value="notStarted">Not started</option><option value="inProgress">In progress</option><option value="onHold">On hold</option><option value="completed">Completed</option></AppSelect></label><label>Progress (%)<input type="number" name="progress" min={0} max={100} step={5} defaultValue={objective?.progress ?? 0} /></label><label>Supporting journal dates<input name="relatedJournalDates" placeholder="YYYY-MM-DD, ..." defaultValue={objective?.relatedJournalDates.join(", ") ?? ""} /></label></div>
         <label>Related skills<select name="relatedSkillIds" multiple defaultValue={objective?.relatedSkillIds ?? []}>{skills.map((skill) => <option key={skill.id} value={skill.id}>{skill.name}</option>)}</select></label>
         <label>Related goals<select name="relatedGoalIds" multiple defaultValue={objective?.relatedGoalIds ?? []}>{goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>)}</select></label>
         <label>Supporting tasks<select name="relatedTaskIds" multiple defaultValue={objective?.relatedTaskIds ?? []}>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
@@ -820,28 +933,57 @@ function WorkspaceRecordForm({
         <div className="grid gap-3 sm:grid-cols-2"><label>Category<input name="category" defaultValue={responsibility?.category ?? ""} maxLength={80} /></label><label>Start date<input name="startDate" type="date" defaultValue={responsibility?.startDate ?? dateOnly(new Date(), "UTC")} required /></label></div>
         <label>Expected outcome<textarea name="expectedOutcome" rows={2} defaultValue={responsibility?.expectedOutcome ?? ""} maxLength={1000} /></label>
         <label>Actual accomplishment<textarea name="actualAccomplishment" rows={2} defaultValue={responsibility?.actualAccomplishment ?? ""} maxLength={2000} placeholder="What was completed or demonstrated?" /></label>
-        <div className="grid gap-3 sm:grid-cols-2"><label>Status<select name="status" defaultValue={responsibility?.status ?? "active"}><option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option></select></label><label>Supporting tasks<select name="relatedTaskIds" multiple defaultValue={responsibility?.relatedTaskIds ?? []}>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></div>
+        <div className="grid gap-3 sm:grid-cols-2"><label>Status<AppSelect name="status" defaultValue={responsibility?.status ?? "active"}><option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option></AppSelect></label><label>Supporting tasks<select name="relatedTaskIds" multiple defaultValue={responsibility?.relatedTaskIds ?? []}>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label></div>
       </>}
       {collection === "contacts" && <>
         <div className="grid gap-3 sm:grid-cols-2"><label>Position<input name="position" defaultValue={contact?.position ?? ""} maxLength={120} /></label><label>Department<input name="department" defaultValue={contact?.department ?? ""} maxLength={120} /></label><label>Email<input name="email" type="email" defaultValue={contact?.email ?? ""} maxLength={254} /></label><label>Phone (optional)<input name="phone" type="tel" defaultValue={contact?.phone ?? ""} maxLength={40} /></label></div>
         <label>Notes (optional)<textarea name="notes" rows={2} defaultValue={contact?.notes ?? ""} maxLength={1000} /></label>
       </>}
       {collection === "milestones" && <>
-        <div className="grid gap-3 sm:grid-cols-2"><label>Date<input name="date" type="date" defaultValue={milestone?.date ?? dateOnly(new Date(), "UTC")} required /></label><label>Type<select name="type" defaultValue={milestone?.type ?? "milestone"}><option value="milestone">Milestone</option><option value="project">Project event</option><option value="review">Review</option></select></label></div>
-        <label>Link existing goal (optional)<select name="goalId" defaultValue={milestone?.goalId ?? ""}><option value="">No linked goal</option>{goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>)}</select></label>
+        <div className="grid gap-3 sm:grid-cols-2"><label>Date<input name="date" type="date" defaultValue={milestone?.date ?? dateOnly(new Date(), "UTC")} required /></label><label>Type<AppSelect name="type" defaultValue={milestone?.type ?? "milestone"}><option value="milestone">Milestone</option><option value="project">Project event</option><option value="review">Review</option></AppSelect></label></div>
+        <label>Link existing goal (optional)<AppSelect name="goalId" defaultValue={milestone?.goalId ?? ""}><option value="">No linked goal</option>{goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>)}</AppSelect></label>
         <label>Notes<textarea name="notes" rows={2} defaultValue={milestone?.notes ?? ""} maxLength={2000} /></label>
       </>}
       {collection === "scheduleExceptions" && <>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>Date<input name="date" type="date" defaultValue={exception?.date ?? dateOnly(new Date(), "UTC")} required /></label>
-          <label>Exception type<select name="type" defaultValue={exception?.type ?? "holiday"}><option value="holiday">Holiday</option><option value="leave">Leave</option><option value="nonWorkingDay">Non-working day</option><option value="specialWorkingDay">Special working day</option></select></label>
+          <label>Exception type<AppSelect name="type" defaultValue={exception?.type ?? "holiday"}><option value="holiday">Holiday</option><option value="leave">Leave</option><option value="nonWorkingDay">Non-working day</option><option value="specialWorkingDay">Special working day</option></AppSelect></label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label>Leave type<AppSelect name="leaveType" defaultValue={exception?.leaveType ?? "annual"}><option value="annual">Annual</option><option value="sick">Sick</option><option value="emergency">Emergency</option><option value="university">University</option><option value="unplanned">Unplanned</option></AppSelect></label>
+          <label>Approval<AppSelect name="approvalStatus" defaultValue={exception?.approvalStatus ?? "requested"}><option value="requested">Requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option></AppSelect></label>
+          <label>Half day<input name="halfDay" type="checkbox" defaultChecked={exception?.halfDay ?? false} /></label>
         </div>
         <label>Notes (optional)<textarea name="note" rows={2} defaultValue={exception?.note ?? ""} maxLength={1000} /></label>
+      </>}
+      {collection === "leaveRequests" && <>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>Start date<input name="startDate" type="date" defaultValue={leaveRequest?.startDate ?? dateOnly(new Date(), "UTC")} required /></label>
+          <label>End date<input name="endDate" type="date" defaultValue={leaveRequest?.endDate ?? leaveRequest?.startDate ?? dateOnly(new Date(), "UTC")} required /></label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label>Leave type<AppSelect name="leaveType" defaultValue={leaveRequest?.leaveType ?? "annual"}><option value="annual">Annual</option><option value="sick">Sick</option><option value="emergency">Emergency</option><option value="university">University</option><option value="unplanned">Unplanned</option></AppSelect></label>
+          <label>Status<AppSelect name="status" defaultValue={leaveRequest?.status ?? "requested"}><option value="requested">Requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option></AppSelect></label>
+          <label>Half day<input name="halfDay" type="checkbox" defaultChecked={leaveRequest?.halfDay ?? false} /></label>
+        </div>
+        <label>Note<textarea name="note" rows={2} defaultValue={leaveRequest?.note ?? ""} maxLength={1000} /></label>
+      </>}
+      {collection === "overtimeRequests" && <>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>Date<input name="date" type="date" defaultValue={overtimeRequest?.date ?? dateOnly(new Date(), "UTC")} required /></label>
+          <label>Duration (minutes)<input name="minutes" type="number" min={1} max={1440} defaultValue={overtimeRequest?.minutes ?? 60} required /></label>
+        </div>
+        <label>Reason<textarea name="reason" rows={2} defaultValue={overtimeRequest?.reason ?? ""} maxLength={1000} required /></label>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label>Source<AppSelect name="source" defaultValue={overtimeRequest?.source ?? "voluntary"}><option value="voluntary">Voluntary</option><option value="supervisorRequested">Supervisor requested</option></AppSelect></label>
+          <label>Approval<AppSelect name="approvalStatus" defaultValue={overtimeRequest?.approvalStatus ?? "requested"}><option value="requested">Requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option></AppSelect></label>
+          <label>Compensation<AppSelect name="compensationStatus" defaultValue={overtimeRequest?.compensationStatus ?? "pending"}><option value="none">Not applicable</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="paid">Paid</option></AppSelect></label>
+        </div>
       </>}
       {collection === "reviews" && <>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>Date<input name="date" type="date" defaultValue={review?.date ?? dateOnly(new Date(), "UTC")} required /></label>
-          <label>Review type<select name="type" defaultValue={review?.type ?? "checkIn"}><option value="checkIn">Check-in</option><option value="midpoint">Midpoint</option><option value="final">Final</option><option value="other">Other</option></select></label>
+          <label>Review type<AppSelect name="type" defaultValue={review?.type ?? "checkIn"}><option value="checkIn">Check-in</option><option value="midpoint">Midpoint</option><option value="final">Final</option><option value="other">Other</option></AppSelect></label>
         </div>
         <label>From (optional)<input name="from" defaultValue={review?.from ?? ""} maxLength={120} /></label>
         <label>Feedback<textarea name="comment" rows={3} defaultValue={review?.comment ?? ""} maxLength={3000} /></label>
@@ -865,12 +1007,16 @@ function ContactCard({ title, contact }: { title: string; contact: Internship["s
 function CompanyMark({ internship }: { internship: Internship }) {
   const [imageFailed, setImageFailed] = useState(false);
   return internship.logoURL && !imageFailed
-    ? <img className="size-14 shrink-0 rounded-2xl border border-slate-200 object-cover" src={internship.logoURL} alt={`${internship.company} logo`} onError={() => setImageFailed(true)} />
-    : <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-blue-50 text-lg font-semibold text-blue-800" aria-label={`${internship.company} initials`}>{internship.company.trim().slice(0, 2).toUpperCase()}</span>;
+    ? <img className="internship-workspace__company-mark" src={internship.logoURL} alt={`${internship.company} logo`} onError={() => setImageFailed(true)} />
+    : <span className="internship-workspace__company-mark" aria-label={`${internship.company} initials`}>{internship.company.trim().slice(0, 2).toUpperCase()}</span>;
 }
 
-function Metric({ label, value, note }: { label: string; value: string; note: string }) {
-  return <article><span>{label}</span><strong>{value}</strong><small>{note}</small></article>;
+function Metric({ icon, label, value, note }: { icon: ReactNode; label: string; value: string; note: string }) {
+  return <article className="internship-workspace__metric">
+    <div className="internship-workspace__metric-heading"><span>{label}</span><span className="internship-workspace__metric-icon">{icon}</span></div>
+    <strong>{value}</strong>
+    <small>{note}</small>
+  </article>;
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
@@ -942,6 +1088,8 @@ function humanArrangement(value: Internship["workArrangement"]): string {
 function recordLabel(record: WorkspaceRecord): string {
   if ("title" in record) return record.title;
   if ("name" in record) return record.name;
+  if ("leaveType" in record && "startDate" in record && "endDate" in record) return `${record.leaveType} leave · ${record.startDate}–${record.endDate}`;
+  if ("minutes" in record && "date" in record) return `Overtime · ${record.date} · ${record.minutes} minutes`;
   return `${"type" in record ? record.type : "record"} · ${record.date}`;
 }
 

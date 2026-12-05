@@ -2,22 +2,23 @@ import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type For
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
+import { AppSelect } from "../../app/AppSelect";
+import { appNavigation, isAppNavigationActive } from "../../app/navigation";
+import { PageHeader } from "../../app/PageHeader";
 import {
   ArrowRight,
   Archive,
   AlertTriangle,
-  Bell,
   BookOpen,
   BriefcaseBusiness,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Check,
   Clock3,
   Download,
-  LayoutDashboard,
   ListTodo,
   LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   Settings2,
   Sparkles,
@@ -29,7 +30,13 @@ import { MobileBottomNavigation } from "../../app/MobileBottomNavigation";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { useAuth } from "../auth/AuthProvider";
 import { reauthenticateForAccountDeletion, readableAuthError } from "../auth/authActions";
-import { downloadAccountExport, exportAccountData, requestAccountDeletion } from "../account/accountService";
+import {
+  accountActionError,
+  downloadAccountExport,
+  downloadInternshipCsvReport,
+  exportAccountData,
+  requestAccountDeletion
+} from "../account/accountService";
 import { getUserProfile, updateUserProfile } from "../auth/profile";
 import {
   listInternships,
@@ -99,7 +106,9 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
   const [historyFilter, setHistoryFilter] = useState<"all" | "active" | "upcoming" | "past">("all");
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("internshipos:sidebar-collapsed") === "true"
+  );
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [signOutError, setSignOutError] = useState("");
@@ -345,6 +354,20 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
     }
   }
 
+  async function exportCsvSummary() {
+    if (!user) return;
+    setExportError("");
+    try {
+      const client = await getFirebaseClient();
+      if (!client) throw new Error("Firebase is not configured.");
+      const firestore = await client.getFirestore();
+      const data = await exportAccountData(firestore, user.uid);
+      downloadInternshipCsvReport(data);
+    } catch (reason) {
+      setExportError(reason instanceof Error ? reason.message : "Your internship report could not be exported.");
+    }
+  }
+
   async function deleteAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!user) return;
@@ -369,7 +392,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
         : "";
       setDeletionError(code.startsWith("auth/")
         ? readableAuthError(reason)
-        : reason instanceof Error ? reason.message : "Account deletion could not be completed.");
+        : accountActionError(reason, "Account deletion"));
     } finally {
       setDeleting(false);
     }
@@ -417,86 +440,56 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
     if (!statusConfirmation && dialog.open) dialog.close();
   }, [statusConfirmation]);
 
+  useEffect(() => {
+    window.localStorage.setItem("internshipos:sidebar-collapsed", String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
+
   return (
     <div className="app-shell min-h-screen bg-canvas text-ink">
       <a className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-navy focus:shadow-md" href="#main-content">
         Skip to content
       </a>
       <div className="flex min-h-screen">
-        <aside id="workspace-sidebar" className={`app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
-          <div className={`flex min-h-16 items-center border-b border-slate-200 px-3 ${sidebarCollapsed ? "flex-col justify-center gap-1 py-2" : "justify-between"}`}>
+        <aside id="workspace-sidebar" className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
+          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
             <a className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" href="/dashboard" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
               <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
               {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
             </a>
             <button
-              className="grid size-9 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
               type="button"
               aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!sidebarCollapsed}
               aria-controls="workspace-sidebar"
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
             >
-              {sidebarCollapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+              {sidebarCollapsed ? <ChevronRight size={15} strokeWidth={2} aria-hidden="true" /> : <ChevronLeft size={15} strokeWidth={2} aria-hidden="true" />}
             </button>
           </div>
           {!sidebarCollapsed && <p className="px-5 pt-5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Workspace</p>}
-          <nav className="grid gap-1 p-3" aria-label="Primary navigation">
-            <Link
-              className={`flex min-h-10 items-center gap-3 rounded-lg bg-blue-50 px-3 text-sm font-semibold text-blue-800 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-              to={historyOnly ? "/internships/history" : "/internships#internships-heading"}
-              aria-label={historyOnly ? "Internship History" : "My Internship"}
-              aria-current="page"
-              title={sidebarCollapsed ? (historyOnly ? "Internship History" : "My Internship") : undefined}
-            >
-              <BriefcaseBusiness size={17} aria-hidden="true" />
-              {!sidebarCollapsed && <span>{historyOnly ? "History" : "My Internship"}</span>}
-            </Link>
-            <Link
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-              to="/dashboard"
-              aria-label="Dashboard"
-              title={sidebarCollapsed ? "Dashboard" : undefined}
-            >
-              <LayoutDashboard size={17} aria-hidden="true" />
-              {!sidebarCollapsed && <span>Dashboard</span>}
-            </Link>
-            <Link
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-              to="/journal"
-              aria-label="Daily journal"
-              title={sidebarCollapsed ? "Daily journal" : undefined}
-            >
-              <BookOpen size={17} aria-hidden="true" />
-              {!sidebarCollapsed && <span>Daily journal</span>}
-            </Link>
-            <Link
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-              to="/tasks"
-              aria-label="Tasks"
-              title={sidebarCollapsed ? "Tasks" : undefined}
-            >
-              <ListTodo size={17} aria-hidden="true" />
-              {!sidebarCollapsed && <span>Tasks</span>}
-            </Link>
-            <Link
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-              to="/attendance"
-              aria-label="Attendance"
-              title={sidebarCollapsed ? "Attendance" : undefined}
-            >
-              <CalendarDays size={17} aria-hidden="true" />
-              {!sidebarCollapsed && <span>Attendance</span>}
-            </Link>
-            <Link
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-              to="/notifications"
-              aria-label="Notifications"
-              title={sidebarCollapsed ? "Notifications" : undefined}
-            >
-              <Bell size={17} aria-hidden="true" />
-              {!sidebarCollapsed && <span>Notifications</span>}
-            </Link>
+          <nav className="app-sidebar__navigation grid gap-1 p-3" aria-label="Primary navigation">
+            {appNavigation.map(({ to, label, Icon }) => {
+              const pathname = historyOnly ? "/internships/history" : "/internships";
+              const isCurrent = isAppNavigationActive(pathname, to);
+              const destination = to === "/internships"
+                ? historyOnly ? "/internships/history" : "/internships#internships-heading"
+                : to;
+              const itemLabel = historyOnly && to === "/internships" ? "History" : label;
+              return (
+                <Link
+                  key={to}
+                  className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm ${isCurrent ? "bg-blue-50 font-semibold text-blue-800" : "font-medium text-slate-600 hover:bg-slate-50"} ${sidebarCollapsed ? "justify-center px-0" : ""}`}
+                  to={destination}
+                  aria-label={itemLabel}
+                  aria-current={isCurrent ? "page" : undefined}
+                  title={sidebarCollapsed ? itemLabel : undefined}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                  {!sidebarCollapsed && <span>{itemLabel}</span>}
+                </Link>
+              );
+            })}
           </nav>
           <div className={`mt-auto border-t border-slate-200 p-4 ${sidebarCollapsed ? "sr-only" : ""}`}>
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
@@ -516,7 +509,6 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
                   <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
                   <span className="hidden font-display text-base font-bold tracking-tight sm:inline">Internship<span className="font-medium text-slate-500">OS</span></span>
                 </a>
-                <p className="hidden truncate text-sm font-semibold text-slate-700 lg:block">My Internship</p>
               </div>
               <div className="flex items-center gap-2">
                 {user && <NotificationBell userId={user.uid} />}
@@ -541,7 +533,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
                       <p className="truncate text-xs text-slate-500">{user?.email}</p>
                     </div>
                     <button
-                      className="mt-1 flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
+                      className="mt-1 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
                       type="button"
                       onClick={() => {
                         setEditingProfile((value) => !value);
@@ -553,7 +545,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
                       Profile settings
                     </button>
                     <Link
-                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
                       to="/settings/privacy"
                       onClick={() => setProfileMenuOpen(false)}
                     >
@@ -561,14 +553,14 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
                       Privacy &amp; data
                     </Link>
                     <Link
-                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
+                      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50"
                       to="/settings/notifications"
                       onClick={() => setProfileMenuOpen(false)}
                     >
                       <Settings2 size={16} aria-hidden="true" />
                       Notification preferences
                     </Link>
-                    <button className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50" type="button" onClick={() => void handleSignOut()}>
+                    <button className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-slate-700 hover:bg-slate-50" type="button" onClick={() => void handleSignOut()}>
                       <LogOut size={16} aria-hidden="true" />
                       Sign out
                     </button>
@@ -593,30 +585,57 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
           </div>
         ) : (
           <>
-            <nav className="mb-5 flex items-center gap-2 text-xs text-slate-500" aria-label="Breadcrumb">
-              <Link className="hover:text-blue-800 hover:underline" to="/dashboard">Dashboard</Link>
-              <span aria-hidden="true">/</span>
-              {historyOnly ? <>
+            {historyOnly && (
+              <nav className="mb-5 flex items-center gap-2 text-xs text-slate-500" aria-label="Breadcrumb">
+                <Link className="hover:text-blue-800 hover:underline" to="/dashboard">Dashboard</Link>
+                <span aria-hidden="true">/</span>
                 <Link className="hover:text-blue-800 hover:underline" to="/internships">My Internship</Link>
                 <span aria-hidden="true">/</span>
                 <span className="font-semibold text-slate-700" aria-current="page">History</span>
-              </> : <span className="font-semibold text-slate-700" aria-current="page">My Internship</span>}
-            </nav>
-            <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-              <div>
-                <p className="text-[11px] font-bold tracking-[0.16em] text-blue-800">{historyOnly ? "YOUR PAST PLACEMENTS" : "YOUR WORKSPACE"}</p>
-                <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-navy sm:text-4xl">{historyOnly ? "Internship History" : "My Internship"}</h1>
-                <p className="mt-2 text-sm text-slate-600">{historyOnly ? "Review completed and archived placements and open their saved workspaces." : "Manage your placement, objectives, responsibilities, schedule, and professional history."}</p>
-              </div>
-            {historyOnly
-              ? <Link className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" to="/internships">Back to My Internship</Link>
-              : <div className="flex flex-wrap gap-2">
-                <Link className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" to="/internships/history">History <span className="ml-1 text-slate-500">({historicalInternshipCount} loaded)</span></Link>
-                <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast hover:bg-accent-action-hover" type="button" onClick={() => { setFormMode("new"); setFormError(""); }}>
-                  <Plus size={17} aria-hidden="true" /> Add internship
-                </button>
-              </div>}
-            </div>
+              </nav>
+            )}
+            <PageHeader
+              eyebrow={historyOnly ? "YOUR PAST PLACEMENTS" : "YOUR WORKSPACE"}
+              title={historyOnly ? "Internship History" : "My Internship"}
+              description={historyOnly ? "Review completed and archived placements and open their saved workspaces." : "Manage your placement, objectives, responsibilities, schedule, and professional history."}
+              actions={historyOnly
+                ? <Link className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" to="/internships">Back to My Internship</Link>
+                : <>
+                  <Link className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" to="/internships/history">History <span className="ml-1 text-slate-500">({historicalInternshipCount} loaded)</span></Link>
+                  {internships.length > 0 && (
+                    <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast hover:bg-accent-action-hover" type="button" onClick={() => { setFormMode("new"); setFormError(""); }}>
+                      <Plus size={17} aria-hidden="true" /> Add internship
+                    </button>
+                  )}
+                </>}
+            />
+
+            {editingProfile && profile && (
+              <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="profile-settings-heading">
+                <h2 id="profile-settings-heading" className="font-display text-lg font-semibold text-navy">Profile settings</h2>
+                <form className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(event) => void saveProfile(event)}>
+                  <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                    Display name
+                    <input className="min-h-11 rounded-lg border border-slate-300 px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="displayName" required maxLength={80} defaultValue={profile.displayName} />
+                  </label>
+                  <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                    Timezone
+                    <input className="min-h-11 rounded-lg border border-slate-300 px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="timezone" required maxLength={100} defaultValue={profile.timezone} placeholder="America/New_York" />
+                  </label>
+                  <button className="min-h-11 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60" type="submit" disabled={saving}>Save profile</button>
+                  {profileError && <p className="text-sm text-rose-800 sm:col-span-3" role="alert">{profileError}</p>}
+                </form>
+                <section className="mt-4 flex flex-col justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 p-5 sm:flex-row sm:items-center" aria-labelledby="account-danger-heading">
+                  <div>
+                    <h3 id="account-danger-heading" className="text-sm font-semibold text-rose-800">Delete account</h3>
+                    <p className="mt-1 max-w-2xl text-xs leading-5 text-rose-800">Permanently remove your profile, internship history, and associated records. Export a copy first if you need one.</p>
+                  </div>
+                  <button className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700" type="button" onClick={() => { setDeletionError(""); setExportError(""); setDeletionConfirmation(""); setDeletionPassword(""); setDeletionDialogOpen(true); }}>
+                    <Trash2 size={15} aria-hidden="true" /> Delete account
+                  </button>
+                </section>
+              </section>
+            )}
 
             {historyOnly ? (
             <>
@@ -660,32 +679,6 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
               </>
             )}
 
-            {editingProfile && profile && (
-              <>
-                <form className="mt-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-[1fr_1fr_auto] sm:items-end" onSubmit={(event) => void saveProfile(event)}>
-                  <label className="grid gap-1.5 text-sm font-medium text-slate-700">
-                    Display name
-                    <input className="min-h-11 rounded-lg border border-slate-300 px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="displayName" required maxLength={80} defaultValue={profile.displayName} />
-                  </label>
-                  <label className="grid gap-1.5 text-sm font-medium text-slate-700">
-                    Timezone
-                    <input className="min-h-11 rounded-lg border border-slate-300 px-3 font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name="timezone" required maxLength={100} defaultValue={profile.timezone} placeholder="America/New_York" />
-                  </label>
-                  <button className="min-h-11 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60" type="submit" disabled={saving}>Save profile</button>
-                  {profileError && <p className="text-sm text-rose-800 sm:col-span-3" role="alert">{profileError}</p>}
-                </form>
-                <section className="mt-4 flex flex-col justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 p-5 sm:flex-row sm:items-center" aria-labelledby="account-danger-heading">
-                  <div>
-                    <h2 id="account-danger-heading" className="text-sm font-semibold text-rose-800">Delete account</h2>
-                    <p className="mt-1 max-w-2xl text-xs leading-5 text-rose-800">Permanently remove your profile, internship history, and associated records. Export a copy first if you need one.</p>
-                  </div>
-                  <button className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700" type="button" onClick={() => { setDeletionError(""); setExportError(""); setDeletionConfirmation(""); setDeletionPassword(""); setDeletionDialogOpen(true); }}>
-                    <Trash2 size={15} aria-hidden="true" /> Delete account
-                  </button>
-                </section>
-              </>
-            )}
-
             {actionError && <p className="mt-5 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">{actionError}</p>}
             {signOutError && <p className="mt-5 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">{signOutError}</p>}
             {formMode && (
@@ -712,32 +705,32 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
                 <span className="text-xs text-slate-500">{internships.length} loaded · most recent first</span>
               </div>
               {internships.length === 0 ? (
-                <div className="relative isolate grid gap-8 overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-white via-blue-50/70 to-teal-50/70 p-6 shadow-sm sm:p-9 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
-                  <span className="absolute -right-12 -top-16 -z-10 size-56 rounded-full bg-blue-100/60 blur-3xl" aria-hidden="true" />
+                <div className="relative isolate grid gap-8 overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-9 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
+                  <span className="absolute -right-12 -top-16 -z-10 size-56 rounded-full bg-slate-100/60 blur-3xl" aria-hidden="true" />
                   <div className="max-w-xl">
                     <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-white text-blue-800 shadow-sm ring-1 ring-blue-100">
                       <Sparkles size={21} aria-hidden="true" />
                     </span>
-                    <p className="mt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-800">Your next chapter</p>
-                    <h3 className="mt-1 font-display text-2xl font-semibold tracking-tight text-navy sm:text-3xl">Make this workspace yours.</h3>
-                    <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">Add an internship to bring your work, learning, and progress together. Your history stays here when a placement is complete.</p>
+                    <p className="page-eyebrow mt-5">Your next chapter</p>
+                    <h3 className="mt-1 font-display text-xl font-semibold tracking-tight text-navy sm:text-2xl">Make this workspace yours.</h3>
+                    <p className="page-description mt-2">Add an internship to bring your work, learning, and progress together. Your history stays here when a placement is complete.</p>
                     <button className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast shadow-sm transition hover:bg-accent-action-hover" type="button" onClick={() => setFormMode("new")}>
                       Add your first internship <ArrowRight size={16} aria-hidden="true" />
                     </button>
                   </div>
                   <div className="grid gap-3 rounded-2xl border border-white/80 bg-white/70 p-4 shadow-sm backdrop-blur-sm sm:grid-cols-3 lg:grid-cols-1">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 sm:col-span-3 lg:col-span-1">A place for your progress</p>
+                    <p className="page-eyebrow sm:col-span-3 lg:col-span-1">A place for your progress</p>
                     <div className="flex items-center gap-3 rounded-xl bg-white/80 p-3">
                       <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-800"><BookOpen size={16} aria-hidden="true" /></span>
                       <span><span className="block text-xs font-semibold text-navy">Daily reflections</span><span className="mt-0.5 block text-[10px] text-slate-500">Keep track of what you learn</span></span>
                     </div>
                     <div className="flex items-center gap-3 rounded-xl bg-white/80 p-3">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-800"><ListTodo size={16} aria-hidden="true" /></span>
-                      <span><span className="block text-xs font-semibold text-navy">Tasks and activities</span><span className="mt-0.5 block text-[10px] text-slate-500">Make the next step visible</span></span>
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-800"><ListTodo size={16} aria-hidden="true" /></span>
+                      <span><span className="block text-xs font-semibold text-navy">Tasks and activities</span><span className="mt-0.5 block text-xs text-slate-500">Make the next step visible</span></span>
                     </div>
                     <div className="flex items-center gap-3 rounded-xl bg-white/80 p-3">
-                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-800"><CalendarDays size={16} aria-hidden="true" /></span>
-                      <span><span className="block text-xs font-semibold text-navy">Your own work history</span><span className="mt-0.5 block text-[10px] text-slate-500">Records stay private to you</span></span>
+                      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-800"><CalendarDays size={16} aria-hidden="true" /></span>
+                      <span><span className="block text-xs font-semibold text-navy">Your own work history</span><span className="mt-0.5 block text-xs text-slate-500">Records stay private to you</span></span>
                     </div>
                   </div>
                 </div>
@@ -812,7 +805,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
       <MobileBottomNavigation />
       <dialog
         ref={completionDialogRef}
-        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 backdrop:bg-slate-950/55 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
+        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
         aria-labelledby="complete-internship-title"
         onCancel={(event) => {
           event.preventDefault();
@@ -870,7 +863,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
       </dialog>
       <dialog
         ref={statusDialogRef}
-        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 backdrop:bg-slate-950/55 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
+        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
         aria-labelledby="internship-status-title"
         onCancel={(event) => {
           event.preventDefault();
@@ -907,7 +900,7 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
       </dialog>
       <dialog
         ref={deletionDialogRef}
-        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 backdrop:bg-slate-950/55 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
+        className="m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto bg-transparent p-0 sm:m-auto sm:h-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-lg sm:rounded-2xl"
         aria-labelledby="delete-account-title"
         onCancel={(event) => {
           event.preventDefault();
@@ -928,6 +921,9 @@ export function WorkspacePage({ historyOnly = false }: { historyOnly?: boolean }
             <p className="mt-1 text-xs leading-5 text-slate-600">The JSON export contains your profile, internship records, journal, activities, tasks, attendance, and notifications.</p>
             <button className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="button" onClick={() => void exportData()} disabled={deleting}>
               <Download size={14} aria-hidden="true" /> Download account data
+            </button>
+            <button className="mt-3 ml-2 inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="button" onClick={() => void exportCsvSummary()} disabled={deleting}>
+              <Download size={14} aria-hidden="true" /> Download internship CSV
             </button>
             {exportError && <p className="mt-2 text-xs text-rose-800" role="alert">{exportError}</p>}
           </div>
@@ -997,11 +993,11 @@ function InternshipForm({
         <input type="hidden" name="plannedEndDate" value={initial.plannedEndDate || initial.endDate} readOnly />
         <label className="grid gap-1.5 text-sm font-medium text-slate-700">
           Work arrangement
-          <select className={fieldControlClass} name="workArrangement" defaultValue={initial.workArrangement}>
+          <AppSelect className={fieldControlClass} name="workArrangement" defaultValue={initial.workArrangement}>
             <option value="onsite">On-site</option>
             <option value="hybrid">Hybrid</option>
             <option value="remote">Remote</option>
-          </select>
+          </AppSelect>
         </label>
         <label className="grid gap-1.5 text-sm font-medium text-slate-700">
           Hours per scheduled workday

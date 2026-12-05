@@ -9,7 +9,8 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc
+  updateDoc,
+  writeBatch
 } from "firebase/firestore";
 
 const projectId = "demo-internshipos-rules";
@@ -257,6 +258,87 @@ test("profile edits are limited to validated, user-owned fields", async () => {
   }));
 });
 
+test("user writes are blocked while a deletion or reset lock exists", async () => {
+  const uid = "locked-user";
+  const db = workspace(uid);
+  const internshipId = "locked-internship";
+  await createProfile(db, uid);
+  await setDoc(doc(db, "users", uid, "internships", internshipId), internshipRecord());
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "_accountDeletionLocks", uid), {
+      requestId: "test-lock"
+    });
+  });
+
+  await assertFails(updateDoc(doc(db, "users", uid), {
+    displayName: "Write during deletion"
+  }));
+  await assertFails(setDoc(
+    doc(db, "users", uid, "internships", internshipId, "dailyLogs", "2026-12-06"),
+    dailyLogRecord()
+  ));
+});
+
+test("legacy active internship can complete without plannedEndDate", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async context => {
+    const adminDb = context.firestore();
+    await setDoc(doc(adminDb, "users", "legacy-complete-owner"), {
+      uid: "legacy-complete-owner",
+      displayName: "Legacy Owner",
+      email: "legacy-complete-owner@example.com",
+      activeInternshipId: "placement",
+      onboardingStatus: "complete",
+      preferences: { theme: "light", trustedDeviceCache: false },
+      timezone: "Asia/Colombo",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    await setDoc(doc(adminDb, "users", "legacy-complete-owner", "internships", "placement"), {
+      company: "test",
+      logoURL: "",
+      position: "Backend Developer",
+      department: "ICT",
+      type: "Internship",
+      startDate: "2026-12-04",
+      endDate: "2027-07-08",
+      scheduledWeekdays: [1, 2, 3, 4, 5],
+      workingHoursPerDay: 8,
+      workArrangement: "remote",
+      supervisor: { name: "", email: "", phone: "" },
+      universityCoordinator: { name: "", email: "", phone: "" },
+      objectives: "",
+      description: "",
+      status: "active",
+      revision: 2,
+      completedAt: null,
+      actualEndDate: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  });
+
+  const db = workspace("legacy-complete-owner");
+  const profileRef = doc(db, "users", "legacy-complete-owner");
+  const internshipRef = doc(db, "users", "legacy-complete-owner", "internships", "placement");
+  await assertSucceeds(runTransaction(db, async transaction => {
+    transaction.update(internshipRef, {
+      status: "completed",
+      actualEndDate: "2026-12-05",
+      revision: 3,
+      completedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    transaction.set(doc(db, "users", "legacy-complete-owner", "internships", "placement", "revisions", "3"), {
+      revision: 3,
+      actorUid: "legacy-complete-owner",
+      reason: "Close the legacy disposable internship.",
+      before: { status: "active", revision: 2, completedAt: null, actualEndDate: null },
+      after: { status: "completed", revision: 3, actualEndDate: "2026-12-05" },
+      createdAt: serverTimestamp()
+    });
+  }));
+});
+
 test("first-time onboarding status is created pending and can only be completed once", async () => {
   const db = workspace("onboarding-owner");
   await createProfile(db, "onboarding-owner");
@@ -439,6 +521,11 @@ test("notifications are owner-scoped and clients can only update read or archive
     title: "Forged"
   }));
   await assertSucceeds(updateDoc(notificationRef, { readAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(notificationRef, {
+    snoozeUntil: Timestamp.fromDate(new Date("2027-03-05T00:00:00.000Z"))
+  }));
+  const snoozed = await getDoc(notificationRef);
+  assert.notEqual(snoozed.get("readAt"), null);
   await assertFails(updateDoc(notificationRef, { title: "Forged title" }));
   await assertSucceeds(updateDoc(notificationRef, { archivedAt: serverTimestamp() }));
   await assertSucceeds(updateDoc(notificationRef, { readAt: serverTimestamp() }));
@@ -487,11 +574,59 @@ test("analytics records are owner-scoped, validated, and stored under an interns
 
   const internshipPath = ["users", "analytics-owner", "internships", "internship-1"];
   const taskRef = doc(alice, ...internshipPath, "tasks", "task-1");
-  await assertSucceeds(setDoc(taskRef, taskRecord()));
+  await assertSucceeds(setDoc(taskRef, taskRecord({
+    goalIds: ["goal-1"],
+    skillIds: ["skill-1"]
+  })));
+  await assertFails(setDoc(
+    doc(alice, ...internshipPath, "tasks", "too-many-goals"),
+    taskRecord({ goalIds: Array.from({ length: 21 }, (_, index) => `goal-${index}`) })
+  ));
   await assertFails(setDoc(
     doc(alice, "users", "analytics-owner", "internships", "missing", "tasks", "orphan"),
     taskRecord()
   ));
+  const calendarEventRef = doc(alice, ...internshipPath, "calendarEvents", "event-1");
+  await assertSucceeds(setDoc(calendarEventRef, {
+    title: "Supervisor check-in",
+    description: "Review weekly progress",
+    category: "meeting",
+    startDate: "2026-12-05",
+    endDate: "2026-12-05",
+    startTime: "10:00",
+    endTime: "10:30",
+    allDay: false,
+    timezone: "Asia/Colombo",
+    location: "",
+    meetingUrl: "https://meet.example.com/weekly-check-in",
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "calendarEvents", "invalid-event"), {
+    title: "Invalid URL",
+    description: "",
+    category: "meeting",
+    startDate: "2026-12-05",
+    endDate: "2026-12-05",
+    startTime: "10:00",
+    endTime: "10:30",
+    allDay: false,
+    timezone: "Asia/Colombo",
+    location: "",
+    meetingUrl: "javascript:alert(1)",
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "calendarEvents", "event-1")));
+  await assertSucceeds(updateDoc(calendarEventRef, {
+    title: "Supervisor check-in moved",
+    revision: 2,
+    updatedAt: serverTimestamp()
+  }));
 
   const logRef = doc(alice, ...internshipPath, "dailyLogs", "2026-12-04");
   await assertSucceeds(setDoc(logRef, dailyLogRecord()));
@@ -506,6 +641,40 @@ test("analytics records are owner-scoped, validated, and stored under an interns
   await assertSucceeds(updateDoc(logRef, {
     reflection: "A useful learning day",
     revision: 2,
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "dailyLogs", "2026-12-04")));
+  await assertFails(updateDoc(doc(bob, ...internshipPath, "dailyLogs", "2026-12-04"), {
+    reflection: "Not mine",
+    revision: 4,
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(logRef, {
+    title: "Testing a linked journal entry",
+    summary: "Completed a focused implementation.",
+    body: "## Notes\nVerified the saved work.",
+    achievements: "Added a regression test.",
+    tags: ["testing", "delivery"],
+    relatedTaskIds: ["task-1"],
+    relatedSkillIds: [],
+    relatedGoalIds: [],
+    relatedEventIds: [],
+    revision: 3,
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(logRef, {
+    title: "x".repeat(161),
+    revision: 4,
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(logRef, {
+    deletedAt: serverTimestamp(),
+    revision: 4,
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(logRef, {
+    deletedAt: null,
+    revision: 5,
     updatedAt: serverTimestamp()
   }));
 
@@ -606,6 +775,7 @@ test("analytics records are owner-scoped, validated, and stored under an interns
     updatedAt: serverTimestamp()
   }));
   const breakRef = doc(sessionRef, "breaks", "break-1");
+  const checkoutAt = Timestamp.fromDate(new Date(Date.now() + 60_000));
   await assertSucceeds(runTransaction(alice, async transaction => {
     transaction.set(breakRef, {
       startAt: serverTimestamp(),
@@ -621,7 +791,7 @@ test("analytics records are owner-scoped, validated, and stored under an interns
   }));
   await assertFails(runTransaction(alice, async transaction => {
     transaction.update(sessionRef, {
-      checkOutAt: Timestamp.fromDate(new Date("2026-12-04T21:00:00.000Z")),
+      checkOutAt: checkoutAt,
       updatedAt: serverTimestamp()
     });
     transaction.update(attendanceRef, {
@@ -642,7 +812,7 @@ test("analytics records are owner-scoped, validated, and stored under an interns
   }));
   await assertSucceeds(runTransaction(alice, async transaction => {
     transaction.update(sessionRef, {
-      checkOutAt: Timestamp.fromDate(new Date("2026-12-04T21:00:00.000Z")),
+      checkOutAt: checkoutAt,
       updatedAt: serverTimestamp()
     });
     transaction.update(attendanceRef, {
@@ -668,13 +838,247 @@ test("dashboard goals, skills, reflections, and daily focus remain scoped to the
 
   await assertSucceeds(setDoc(skillRef, {
     name: "Technical writing",
+    category: "Professional",
+    description: "Communicate technical ideas clearly.",
     startingLevel: 1,
     currentLevel: 2,
     targetLevel: 4,
     lastAssessedDate: "2026-12-04",
+    lastPractisedDate: "2026-12-04",
+    status: "practising",
+    archived: false,
+    evidenceCount: 0,
     revision: 1,
     schemaVersion: 1,
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  const assessmentRef = doc(alice, ...internshipPath, "skills", "skill-1", "assessments", "assessment-1");
+  await assertSucceeds(setDoc(assessmentRef, {
+    previousLevel: 1,
+    currentLevel: 2,
+    targetLevel: 4,
+    assessedDate: "2026-12-04",
+    reason: "I can now complete practical writing tasks independently.",
+    confidence: 4,
+    evidenceIds: [],
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  const secondSkill = doc(alice, ...internshipPath, "skills", "skill-2");
+  const initialAssessment = doc(alice, ...internshipPath, "skills", "skill-2", "assessments", "initial");
+  const initialSkillBatch = writeBatch(alice);
+  initialSkillBatch.set(secondSkill, {
+    name: "Problem solving",
+    category: "Professional",
+    description: "",
+    startingLevel: 1,
+    currentLevel: 1,
+    targetLevel: 4,
+    lastAssessedDate: "2026-12-04",
+    lastPractisedDate: null,
+    status: "learning",
+    archived: false,
+    evidenceCount: 0,
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+  initialSkillBatch.set(initialAssessment, {
+    previousLevel: 1,
+    currentLevel: 1,
+    targetLevel: 4,
+    assessedDate: "2026-12-04",
+    reason: "Initial self-assessment for this internship.",
+    confidence: 3,
+    evidenceIds: [],
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  });
+  await assertSucceeds(initialSkillBatch.commit());
+  await assertFails(updateDoc(assessmentRef, { currentLevel: 3 }));
+  await assertSucceeds(setDoc(doc(alice, ...internshipPath, "tasks", "task-1"), taskRecord()));
+  const evidenceRef = doc(alice, ...internshipPath, "skills", "skill-1", "evidence", "task-evidence");
+  await assertSucceeds(runTransaction(alice, async transaction => {
+    const skillSnapshot = await transaction.get(skillRef);
+    transaction.set(evidenceRef, {
+      sourceType: "task",
+      sourceId: "task-1",
+      title: "Technical documentation task",
+      date: "2026-12-04",
+      description: "Produced a clear implementation guide.",
+      resourceUrl: "",
+      storagePath: "users/dashboard-owner/internships/internship-1/skillEvidence/skill-1/task-evidence.pdf",
+      fileName: "implementation-guide.pdf",
+      schemaVersion: 1,
+      createdAt: serverTimestamp()
+    });
+    transaction.update(skillRef, {
+      evidenceCount: 1,
+      revision: skillSnapshot.data().revision + 1,
+      updatedAt: serverTimestamp()
+    });
+  }));
+  const assessmentWithEvidence = doc(alice, ...internshipPath, "skills", "skill-1", "assessments", "assessment-with-evidence");
+  await assertSucceeds(setDoc(assessmentWithEvidence, {
+    previousLevel: 2,
+    currentLevel: 3,
+    targetLevel: 4,
+    assessedDate: "2026-12-05",
+    reason: "I applied the skill independently in a new task.",
+    confidence: 4,
+    evidenceIds: ["task-evidence"],
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "skills", "skill-1", "assessments", "missing-evidence"), {
+    previousLevel: 2,
+    currentLevel: 3,
+    targetLevel: 4,
+    assessedDate: "2026-12-05",
+    reason: "I applied the skill independently in a new task.",
+    confidence: 4,
+    evidenceIds: ["missing-evidence"],
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "skills", "skill-1", "evidence", "missing-task"), {
+    sourceType: "task",
+    sourceId: "task-not-in-this-internship",
+    title: "Unknown task",
+    date: "2026-12-04",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "skills", "skill-1", "evidence", "bad-url"), {
+    sourceType: "link",
+    sourceId: "",
+    title: "Untrusted resource",
+    date: "2026-12-04",
+    description: "",
+    resourceUrl: "javascript:alert(1)",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "skills", "skill-1", "evidence", "foreign-file"), {
+    sourceType: "certificate",
+    sourceId: "certificate-1",
+    title: "Certificate",
+    date: "2026-12-04",
+    description: "",
+    resourceUrl: "",
+    storagePath: "users/bob/internships/internship-1/skillEvidence/skill-1/certificate.pdf",
+    fileName: "certificate.pdf",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  const learningActivityRef = doc(alice, ...internshipPath, "learningActivities", "activity-1");
+  await assertSucceeds(runTransaction(alice, async transaction => {
+    const skillSnapshot = await transaction.get(skillRef);
+    transaction.set(learningActivityRef, {
+      title: "Technical writing workshop",
+      description: "Practised concise technical communication.",
+      skillIds: ["skill-1"],
+      learningPathId: "",
+      activityType: "workshop",
+      customType: "",
+      activityDate: "2026-12-04",
+      durationMinutes: 90,
+      resourceUrl: "",
+      keyTakeaways: "Lead with the user's task.",
+      practicalApplication: "Updated an implementation guide.",
+      linkedTaskIds: ["task-1"],
+      linkedJournalDates: ["2026-12-04"],
+      revision: 1,
+      schemaVersion: 1,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    transaction.update(skillRef, {
+      lastPractisedDate: "2026-12-04",
+      revision: skillSnapshot.data().revision + 1,
+      updatedAt: serverTimestamp()
+    });
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "learningActivities", "missing-skill"), {
+    title: "Unknown skill",
+    description: "",
+    skillIds: ["skill-not-in-this-internship"],
+    learningPathId: "",
+    activityType: "reading",
+    customType: "",
+    activityDate: "2026-12-04",
+    durationMinutes: 30,
+    resourceUrl: "",
+    keyTakeaways: "",
+    practicalApplication: "",
+    linkedTaskIds: [],
+    linkedJournalDates: [],
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "learningActivities", "invalid"), {
+    title: "Invalid duration",
+    description: "",
+    skillIds: ["skill-1"],
+    learningPathId: "",
+    activityType: "reading",
+    customType: "",
+    activityDate: "2026-12-04",
+    durationMinutes: 2000,
+    resourceUrl: "",
+    keyTakeaways: "",
+    practicalApplication: "",
+    linkedTaskIds: [],
+    linkedJournalDates: [],
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  const pathRef = doc(alice, ...internshipPath, "learningPaths", "path-1");
+  await assertSucceeds(setDoc(pathRef, {
+    title: "Technical writing",
+    description: "Build clear technical communication habits.",
+    targetDate: "2027-01-30",
+    skillIds: ["skill-1"],
+    objectives: ["Write concise implementation guides."],
+    resources: ["https://example.com/guide"],
+    milestones: [{ title: "Complete a guide", targetDate: "2027-01-20", status: "upcoming" }],
+    completionCriteria: "A peer can follow the guide without extra help.",
+    status: "active",
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "learningPaths", "missing-skill"), {
+    title: "Unknown skill path",
+    description: "",
+    targetDate: null,
+    skillIds: ["skill-not-in-this-internship"],
+    objectives: [],
+    resources: [],
+    milestones: [],
+    completionCriteria: "",
+    status: "active",
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(pathRef, {
+    status: "archived",
+    revision: 2,
     updatedAt: serverTimestamp()
   }));
   await assertSucceeds(setDoc(goalRef, {
@@ -688,6 +1092,166 @@ test("dashboard goals, skills, reflections, and daily focus remain scoped to the
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   }));
+  const versionTwoGoalRef = doc(alice, ...internshipPath, "goals", "goal-v2");
+  await assertSucceeds(setDoc(versionTwoGoalRef, {
+    title: "Develop API skills",
+    description: "Design and test service endpoints.",
+    category: "Technical development",
+    priority: "high",
+    startDate: "2026-12-01",
+    targetDate: "2027-01-30",
+    completedAt: null,
+    status: "in_progress",
+    successCriteria: ["Implement endpoints"],
+    expectedOutcome: "A tested API.",
+    skillIds: ["skill-1"],
+    internshipObjectiveIds: [],
+    projectId: null,
+    notes: "",
+    resources: ["https://example.com/api"],
+    revision: 1,
+    schemaVersion: 2,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  const goalMilestoneRef = doc(alice, ...internshipPath, "goals", "goal-v2", "milestones", "milestone-1");
+  await assertSucceeds(setDoc(goalMilestoneRef, {
+    title: "Implement an endpoint",
+    description: "Add and test a REST endpoint.",
+    targetDate: "2026-12-20",
+    status: "not_started",
+    completedAt: null,
+    taskIds: ["task-1"],
+    skillIds: ["skill-1"],
+    evidenceIds: [],
+    notes: "",
+    order: 0,
+    revision: 1,
+    schemaVersion: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(goalMilestoneRef, {
+    status: "completed",
+    completedAt: "2026-12-18",
+    revision: 2,
+    updatedAt: serverTimestamp()
+  }));
+  const goalCheckInRef = doc(alice, ...internshipPath, "goals", "goal-v2", "checkIns", "checkin-1");
+  await assertSucceeds(setDoc(goalCheckInRef, {
+    date: "2026-12-18",
+    accomplishments: "Implemented and tested an endpoint.",
+    challenges: "Authentication needs more review.",
+    remainingWork: "Complete permission tests.",
+    nextActions: "Ask for code review.",
+    confidence: 4,
+    evidenceIds: [],
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(goalCheckInRef, { accomplishments: "Overwritten history" }));
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const admin = context.firestore();
+    await setDoc(doc(admin, ...internshipPath, "projects", "project-1"), {
+      title: "Internship project",
+      archived: false,
+      deletedAt: null
+    });
+    await setDoc(doc(admin, ...internshipPath, "deliverables", "deliverable-1"), {
+      title: "Release notes",
+      archived: false,
+      deletedAt: null
+    });
+    await setDoc(doc(admin, ...internshipPath, "projects", "project-archived"), {
+      title: "Archived project",
+      archived: true,
+      deletedAt: null
+    });
+  });
+  await assertSucceeds(getDoc(doc(alice, ...internshipPath, "projects", "project-1")));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "projects", "project-1")));
+  const goalEvidenceRef = doc(alice, ...internshipPath, "goals", "goal-v2", "evidence", "evidence-1");
+  await assertSucceeds(setDoc(goalEvidenceRef, {
+    sourceType: "task",
+    sourceId: "task-1",
+    title: "Endpoint implementation",
+    date: "2026-12-18",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertSucceeds(setDoc(doc(alice, ...internshipPath, "goals", "goal-v2", "evidence", "project-evidence"), {
+    sourceType: "project",
+    sourceId: "project-1",
+    title: "Project deliverable",
+    date: "2026-12-18",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertSucceeds(setDoc(doc(alice, ...internshipPath, "goals", "goal-v2", "evidence", "deliverable-evidence"), {
+    sourceType: "deliverable",
+    sourceId: "deliverable-1",
+    title: "Release notes",
+    date: "2026-12-18",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "goals", "goal-v2", "evidence", "missing-project"), {
+    sourceType: "project",
+    sourceId: "project-outside-this-internship",
+    title: "Missing project",
+    date: "2026-12-18",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "goals", "goal-v2", "evidence", "archived-project"), {
+    sourceType: "project",
+    sourceId: "project-archived",
+    title: "Archived project evidence",
+    date: "2026-12-18",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(alice, ...internshipPath, "goals", "goal-v2", "evidence", "foreign"), {
+    sourceType: "task",
+    sourceId: "task-from-another-internship",
+    title: "Foreign task",
+    date: "2026-12-18",
+    description: "",
+    resourceUrl: "",
+    storagePath: "",
+    fileName: "",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  const goalActivityRef = doc(alice, ...internshipPath, "goals", "goal-v2", "activity", "activity-1");
+  await assertSucceeds(setDoc(goalActivityRef, {
+    type: "status",
+    description: "Goal status changed to in progress.",
+    schemaVersion: 1,
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(goalActivityRef, { description: "Changed history" }));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "goals", "goal-v2", "evidence", "evidence-1")));
   await assertSucceeds(setDoc(reviewRef, {
     accomplishments: "Completed a code review.",
     learning: "Practiced writing clear notes.",
@@ -728,6 +1292,9 @@ test("dashboard goals, skills, reflections, and daily focus remain scoped to the
   }));
 
   await assertFails(getDoc(doc(bob, ...internshipPath, "skills", "skill-1")));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "skills", "skill-1", "assessments", "assessment-1")));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "learningActivities", "activity-1")));
+  await assertFails(getDoc(doc(bob, ...internshipPath, "learningPaths", "path-1")));
   await assertFails(getDoc(doc(bob, ...internshipPath, "weeklyReviews", "2026-11-30")));
   await assertFails(getDoc(doc(bob, ...internshipPath, "events", "event-1")));
   await assertFails(getDoc(doc(bob, ...internshipPath, "feedback", "feedback-1")));
@@ -774,6 +1341,8 @@ test("internship workspace records are owner-scoped and validated", async () => 
   const milestoneRef = doc(alice, ...base, "milestones", "milestone-1");
   const exceptionRef = doc(alice, ...base, "scheduleExceptions", "exception-1");
   const reviewRef = doc(alice, ...base, "reviews", "review-1");
+  const leaveRef = doc(alice, ...base, "leaveRequests", "leave-1");
+  const overtimeRef = doc(alice, ...base, "overtimeRequests", "overtime-1");
   const timestamps = { revision: 1, schemaVersion: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
 
   await assertSucceeds(setDoc(objectiveRef, {
@@ -835,10 +1404,30 @@ test("internship workspace records are owner-scoped and validated", async () => 
     relatedGoalIds: [],
     ...timestamps
   }));
+  await assertSucceeds(setDoc(leaveRef, {
+    startDate: "2026-02-05",
+    endDate: "2026-02-06",
+    leaveType: "annual",
+    halfDay: false,
+    status: "requested",
+    note: "Family commitment",
+    ...timestamps
+  }));
+  await assertSucceeds(setDoc(overtimeRef, {
+    date: "2026-02-07",
+    minutes: 90,
+    reason: "Release support",
+    source: "supervisorRequested",
+    approvalStatus: "requested",
+    compensationStatus: "pending",
+    ...timestamps
+  }));
 
   await assertFails(getDoc(doc(bob, ...base, "objectives", "objective-1")));
   await assertFails(getDoc(doc(bob, ...base, "scheduleExceptions", "exception-1")));
   await assertFails(getDoc(doc(bob, ...base, "reviews", "review-1")));
+  await assertFails(getDoc(doc(bob, ...base, "leaveRequests", "leave-1")));
+  await assertFails(getDoc(doc(bob, ...base, "overtimeRequests", "overtime-1")));
   await assertFails(setDoc(doc(alice, ...base, "scheduleExceptions", "invalid"), {
     date: "not-a-date",
     type: "holiday",
@@ -868,6 +1457,33 @@ test("internship workspace records are owner-scoped and validated", async () => 
     relatedTaskIds: [],
     relatedJournalDates: [],
     ...timestamps
+  }));
+  await assertFails(setDoc(doc(alice, ...base, "leaveRequests", "invalid"), {
+    startDate: "2026-02-08",
+    endDate: "2026-02-07",
+    leaveType: "annual",
+    halfDay: false,
+    status: "requested",
+    note: "",
+    ...timestamps
+  }));
+  await assertFails(setDoc(doc(alice, ...base, "overtimeRequests", "invalid"), {
+    date: "2026-02-07",
+    minutes: 1441,
+    reason: "Release support",
+    source: "voluntary",
+    approvalStatus: "requested",
+    compensationStatus: "none",
+    ...timestamps
+  }));
+  await assertSucceeds(runTransaction(alice, async transaction => {
+    transaction.update(leaveRef, { status: "approved", revision: 2, updatedAt: serverTimestamp() });
+    transaction.update(overtimeRef, {
+      approvalStatus: "approved",
+      compensationStatus: "approved",
+      revision: 2,
+      updatedAt: serverTimestamp()
+    });
   }));
   await assertSucceeds(runTransaction(alice, async transaction => {
     transaction.update(objectiveRef, { progress: 50, revision: 2, updatedAt: serverTimestamp() });
@@ -909,6 +1525,73 @@ test("internship schedule is validated and original planned end date is preserve
       reason: "Attempt to rewrite the original plan",
       before: {},
       after: {},
+      createdAt: serverTimestamp()
+    });
+  }));
+});
+
+test("active internship correction with schedule snapshot is accepted", async () => {
+  const db = workspace("active-correction-owner");
+  await createProfile(db, "active-correction-owner");
+  const internshipRef = doc(db, "users", "active-correction-owner", "internships", "placement");
+  await setDoc(internshipRef, internshipRecord({
+    company: "test",
+    position: "Backend Developer",
+    status: "notStarted",
+    startDate: "2026-12-04",
+    endDate: "2027-07-08",
+    plannedEndDate: "2027-07-08"
+  }));
+
+  await assertSucceeds(runTransaction(db, async transaction => {
+    transaction.update(doc(db, "users", "active-correction-owner"), {
+      activeInternshipId: "placement",
+      updatedAt: serverTimestamp()
+    });
+    transaction.update(internshipRef, {
+      status: "active",
+      revision: 2,
+      updatedAt: serverTimestamp()
+    });
+    transaction.set(doc(db, "users", "active-correction-owner", "internships", "placement", "revisions", "2"), {
+      revision: 2,
+      actorUid: "active-correction-owner",
+      reason: "Start the disposable test internship.",
+      before: {},
+      after: {},
+      createdAt: serverTimestamp()
+    });
+  }));
+
+  await assertSucceeds(runTransaction(db, async transaction => {
+    transaction.update(internshipRef, {
+      company: "Gargantua",
+      position: "Web Developer",
+      department: "Engineering",
+      location: "Colombo",
+      startDate: "2026-12-05",
+      endDate: "2027-04-03",
+      revision: 3,
+      updatedAt: serverTimestamp()
+    });
+    transaction.set(doc(db, "users", "active-correction-owner", "internships", "placement", "revisions", "3"), {
+      revision: 3,
+      actorUid: "active-correction-owner",
+      reason: "Convert this internship into the disposable Gargantua Web Developer test placement.",
+      before: {},
+      after: {},
+      createdAt: serverTimestamp()
+    });
+    transaction.set(doc(db, "users", "active-correction-owner", "internships", "placement", "scheduleSnapshots", "3"), {
+      revision: 3,
+      effectiveFrom: "2026-12-05",
+      scheduledWeekdays: [1, 2, 3, 4, 5],
+      workingHoursPerDay: 8,
+      startTime: "09:00",
+      endTime: "17:00",
+      breakDurationMinutes: 0,
+      timezone: "Asia/Colombo",
+      reason: "Convert this internship into the disposable Gargantua Web Developer test placement.",
       createdAt: serverTimestamp()
     });
   }));

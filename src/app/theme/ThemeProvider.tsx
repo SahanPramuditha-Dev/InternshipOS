@@ -107,15 +107,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       setPreferenceState(nextPreference);
       applyResolvedTheme(nextPreference, nextTheme);
     };
-    if (
-      !(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-      && "startViewTransition" in document
-      && typeof document.startViewTransition === "function"
-    ) {
-      document.startViewTransition(applyPreference);
-    } else {
-      applyPreference();
-    }
+    applyPreference();
 
     if (status !== "signedIn" || !user) return;
     const generation = ++writeGeneration.current;

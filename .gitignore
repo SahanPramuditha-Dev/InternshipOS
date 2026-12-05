@@ -10,6 +10,7 @@ coverage/
 
 # Test and emulator output
 .firebase/
+.wrangler/
 playwright-report/
 test-results/
 firebase-debug.log*
@@ -22,6 +23,7 @@ ui-debug.log*
 !.env.example
 functions/.env*
 !functions/.env.example
+.firebaserc
 
 # Package manager and runtime logs
 *.log

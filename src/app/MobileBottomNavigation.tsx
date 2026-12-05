@@ -1,26 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Archive,
-  Bell,
-  BookOpen,
-  BriefcaseBusiness,
-  CalendarDays,
-  LayoutDashboard,
-  ListTodo,
   MoreHorizontal,
-  Settings2
+  Settings2,
+  ShieldCheck
 } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
+import { appNavigation, isAppNavigationActive } from "./navigation";
 
+const primaryNavigationPaths = ["/dashboard", "/internships", "/tasks", "/calendar"];
 const moreLinks = [
-  { to: "/journal", label: "Daily journal", Icon: BookOpen },
+  getAppNavigationItem("/journal"),
+  getAppNavigationItem("/attendance"),
+  getAppNavigationItem("/goals"),
+  getAppNavigationItem("/skills"),
   { to: "/internships/history", label: "Internship history", Icon: Archive },
-  { to: "/notifications", label: "Notifications", Icon: Bell },
-  { to: "/settings/notifications", label: "Notification preferences", Icon: Settings2 }
+  getAppNavigationItem("/notifications"),
+  { to: "/settings/notifications", label: "Notification preferences", Icon: Settings2 },
+  { to: "/settings/privacy", label: "Privacy & data", Icon: ShieldCheck },
+  getAppNavigationItem("/reports"),
+  getAppNavigationItem("/knowledge"),
+  getAppNavigationItem("/achievements")
 ];
 
 function isMoreRoute(pathname: string): boolean {
-  return pathname === "/journal" || pathname === "/notifications" || pathname.startsWith("/settings/");
+  return pathname !== "/internships/history" && moreLinks.some(({ to }) => isAppNavigationActive(pathname, to));
+}
+
+function getAppNavigationItem(to: string): typeof appNavigation[number] {
+  const item = appNavigation.find((navigationItem) => navigationItem.to === to);
+  if (!item) throw new Error(`Missing shared navigation entry for ${to}.`);
+  return item;
 }
 
 export function MobileBottomNavigation() {
@@ -28,6 +38,7 @@ export function MobileBottomNavigation() {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const morePanelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const moreIsCurrent = isMoreRoute(pathname);
 
   useEffect(() => {
@@ -37,34 +48,53 @@ export function MobileBottomNavigation() {
   useEffect(() => {
     if (!moreOpen) return;
 
-    function closeOnOutsidePointer(event: PointerEvent) {
-      const target = event.target;
-      if (target instanceof Node && !morePanelRef.current?.contains(target) && !moreButtonRef.current?.contains(target)) {
-        setMoreOpen(false);
-      }
-    }
-
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setMoreOpen(false);
         moreButtonRef.current?.focus();
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+      const focusable = morePanelRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusable?.length) {
+        event.preventDefault();
+        morePanelRef.current?.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !morePanelRef.current?.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !morePanelRef.current?.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
       }
     }
 
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
     document.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.body.style.overflow = previousBodyOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [moreOpen]);
 
-  const primaryLinks = [
-    { to: "/dashboard", label: "Dashboard", Icon: LayoutDashboard, current: pathname === "/dashboard" },
-    { to: "/internships#internships-heading", label: "Internship", Icon: BriefcaseBusiness, current: pathname.startsWith("/internships") },
-    { to: "/tasks", label: "Tasks", Icon: ListTodo, current: pathname === "/tasks" },
-    { to: "/attendance", label: "Attendance", Icon: CalendarDays, current: pathname === "/attendance" }
-  ];
+  const primaryLinks = appNavigation
+    .filter(({ to }) => primaryNavigationPaths.includes(to))
+    .sort((left, right) => primaryNavigationPaths.indexOf(left.to) - primaryNavigationPaths.indexOf(right.to))
+    .map((item) => ({
+      ...item,
+      to: item.to === "/internships" ? "/internships#internships-heading" : item.to,
+      label: item.to === "/internships" ? "Internship" : item.label,
+      current: isAppNavigationActive(pathname, item.to)
+    }));
 
   return (
     <>
@@ -95,15 +125,31 @@ export function MobileBottomNavigation() {
           </button>
         </div>
       </nav>
+      {moreOpen && (
+        <div
+          className="mobile-more-backdrop"
+          data-testid="mobile-more-backdrop"
+          aria-hidden="true"
+          onClick={() => {
+            setMoreOpen(false);
+            moreButtonRef.current?.focus();
+          }}
+        />
+      )}
       <div
         ref={morePanelRef}
         id="mobile-more-panel"
         className="mobile-more-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mobile-more-heading"
         hidden={!moreOpen}
       >
         <div className="mobile-more-panel__heading">
-          <h2>More</h2>
+          <h2 id="mobile-more-heading">More</h2>
           <button
+            ref={closeButtonRef}
+            className="mobile-more-panel__close"
             type="button"
             aria-label="Close more navigation"
             onClick={() => {

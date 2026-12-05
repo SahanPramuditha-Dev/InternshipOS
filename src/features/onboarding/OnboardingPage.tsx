@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, Check, Cloud, ShieldCheck, Sparkles } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { AppSelect } from "../../app/AppSelect";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import { useAuth } from "../auth/AuthProvider";
 import { getUserProfile } from "../auth/profile";
@@ -171,8 +172,8 @@ export function OnboardingPage() {
     return (
       <main className="grid min-h-screen place-items-center bg-canvas px-5">
         <section className="w-full max-w-lg rounded-2xl border border-rose-200 bg-white p-6" role="alert">
-          <h1 className="font-display text-xl font-semibold text-navy">We couldn’t load your setup</h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <h1 className="page-title text-navy">We couldn’t load your setup</h1>
+          <p className="page-description mt-2">
             {setupQuery.error instanceof Error ? setupQuery.error.message : "Check your connection and try again."}
           </p>
           <button className="mt-4 min-h-10 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast" type="button" onClick={() => void setupQuery.refetch()}>
@@ -191,7 +192,7 @@ export function OnboardingPage() {
           <span className="font-display text-lg font-semibold tracking-tight text-navy">InternshipOS</span>
         </header>
 
-        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <section className="onboarding-card overflow-hidden border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-100 px-5 py-5 sm:px-8">
             <div className="flex items-center justify-between gap-4">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-800">Your first-time setup</p>
@@ -282,8 +283,8 @@ function WelcomeStep() {
   return (
     <div>
       <span className="grid size-12 place-items-center rounded-2xl bg-blue-50 text-blue-800"><Sparkles size={22} aria-hidden="true" /></span>
-      <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight text-navy">Make your internship count.</h1>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
+      <h1 className="page-title mt-5 text-navy">Make your internship count.</h1>
+      <p className="page-description mt-3">
         InternshipOS helps you keep your placement details, daily journal, tasks, attendance, and progress in one private workspace.
         Set up the essentials now; you can change them whenever you need.
       </p>
@@ -318,8 +319,8 @@ function ProfileStep({
 }) {
   return (
     <div>
-      <h1 className="font-display text-2xl font-semibold tracking-tight text-navy">Let’s set up your routine</h1>
-      <p className="mt-2 text-sm leading-6 text-slate-600">These details help date your entries and schedule reminders in your local time.</p>
+      <h1 className="page-title text-navy">Let’s set up your routine</h1>
+      <p className="page-description mt-2">These details help date your entries and schedule reminders in your local time.</p>
       <div className="mt-6 grid gap-5 sm:grid-cols-2">
         <label className={fieldLabelClass}>
           Your name
@@ -381,9 +382,9 @@ function InternshipStep({
 }) {
   return (
     <div>
-      <span className="grid size-11 place-items-center rounded-xl bg-teal-50 text-teal-800"><BriefcaseBusiness size={20} aria-hidden="true" /></span>
-      <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-navy">Start with your internship</h1>
-      <p className="mt-2 text-sm leading-6 text-slate-600">Add a placement now, or skip it temporarily and come back from My Internship later.</p>
+      <span className="grid size-11 place-items-center rounded-xl bg-slate-100 text-slate-800"><BriefcaseBusiness size={20} aria-hidden="true" /></span>
+      <h1 className="page-title mt-4 text-navy">Start with your internship</h1>
+      <p className="page-description mt-2">Add a placement now, or skip it temporarily and come back from My Internship later.</p>
       <fieldset className="mt-5 grid gap-3 sm:grid-cols-2">
         <legend className="sr-only">First internship choice</legend>
         <label className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${createInternship ? "border-blue-300 bg-blue-50/60" : "border-slate-200"}`}>
@@ -403,9 +404,9 @@ function InternshipStep({
           <label className={fieldLabelClass}>Expected end date<input className={fieldClass} type="date" value={endDate} onChange={(event) => onEndDateChange(event.target.value)} required /></label>
           <label className={fieldLabelClass}>
             Work arrangement
-            <select className={fieldClass} value={workArrangement} onChange={(event) => onWorkArrangementChange(event.target.value as InternshipInput["workArrangement"])}>
+            <AppSelect className={fieldClass} value={workArrangement} onChange={(event) => onWorkArrangementChange(event.target.value as InternshipInput["workArrangement"])}>
               <option value="onsite">On-site</option><option value="hybrid">Hybrid</option><option value="remote">Remote</option>
-            </select>
+            </AppSelect>
           </label>
           <p className="self-center text-xs leading-5 text-slate-500">Your usual working days will be used as this internship’s schedule. You can edit them later.</p>
           <label className={`${fieldLabelClass} sm:col-span-2`}>
@@ -427,8 +428,8 @@ function PreferencesStep({
 }) {
   return (
     <div>
-      <h1 className="font-display text-2xl font-semibold tracking-tight text-navy">Choose how to stay informed</h1>
-      <p className="mt-2 text-sm leading-6 text-slate-600">These are optional notification preferences. Account-security notices remain enabled.</p>
+      <h1 className="page-title text-navy">Choose how to stay informed</h1>
+      <p className="page-description mt-2">These are optional notification preferences. Account-security notices remain enabled.</p>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <label className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-700">
           In-app notifications

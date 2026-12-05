@@ -1,0 +1,38 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function deletionNotStarted(userId) {
+      return !firestore.exists(/databases/(default)/documents/_accountDeletionLocks/$(userId));
+    }
+
+    match /users/{userId}/internships/{internshipId}/skillEvidence/{skillId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && deletionNotStarted(userId)
+        && fileName.matches('^[A-Za-z0-9._-]{1,140}$')
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches(
+          'image/(jpeg|png|webp)|application/pdf|text/plain|application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        );
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/internships/{internshipId}/goalEvidence/{goalId}/{fileName} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && deletionNotStarted(userId)
+        && fileName.matches('^[A-Za-z0-9._-]{1,140}$')
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches(
+          'image/(jpeg|png|webp)|application/pdf|text/plain|application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        );
+      allow delete: if isOwner(userId);
+    }
+  }
+}

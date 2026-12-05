@@ -44,11 +44,18 @@ Firebase Hosting is an alternative, but hosting configuration is not currently p
 Review the target project, plan, environment, budgets, and rollout before any deploy. Do not deploy from a workspace without verifying the active Firebase project.
 
 ```powershell
-firebase deploy --only firestore:rules,firestore:indexes
-firebase deploy --only functions
+$verifiedProjectId = "replace-with-the-reviewed-project-id"
+firebase deploy --only firestore:rules,firestore:indexes --project $verifiedProjectId
+firebase deploy --only functions --project $verifiedProjectId
 ```
 
-`deleteMyAccount` is a Functions v2 callable in `us-central1` with Node.js 22. Deployment requires a billing-enabled Firebase plan. The callable is not deployed by this repository audit. Configure budget alerts and review expected invocation, Firestore recursive-delete, logging, and egress costs before activation.
+`deleteMyAccount`, `deleteMyInternship`, and `resetMyWorkspaceData` are Functions v2 callables in `us-central1` with Node.js 22. Deployment requires a billing-enabled Firebase plan. These callables are not deployed by this repository audit. Configure budget alerts and review expected invocation, Firestore recursive-delete, Storage deletion, logging, and egress costs before activation. Deploy only the reviewed functions when appropriate:
+
+```powershell
+firebase deploy --only functions:deleteMyAccount,functions:deleteMyInternship,functions:resetMyWorkspaceData --project $verifiedProjectId
+```
+
+The client deliberately does not fall back to direct Firestore deletion when a callable is unavailable. Reset preserves the Firebase Auth account and profile; account deletion removes both. Validate both behaviors against emulators and a disposable account before production use.
 
 Before production:
 
@@ -59,7 +66,8 @@ Before production:
 - Deploy notification Rules/indexes and Functions triggers together. Enable Firestore TTL on notification (90 days), counter-event (90 days), and email outbox (30 days) `expiresAt` fields; verify TTL activation in the target project.
 - Email delivery uses the Firebase Trigger Email extension. Install it in the target Firebase project, configure its SMTP connection URI and approved sender/reply-to addresses in the extension setup, and leave the monitored collection path as `mail`. SMTP credentials belong in the extension's Secret Manager configuration; never put them in the web app or repository. Firestore Rules intentionally deny client access to `mail`.
 - Keep `EMAIL_DELIVERY_ENABLED` (Functions parameter) and `VITE_EMAIL_DELIVERY_ENABLED` (Hosting build environment) false until the extension is installed and a test delivery succeeds; then set both to `true` together. The Functions default is false. Emails are sent only for opted-in categories to the user's verified Firebase Auth email. The extension records delivery status and handles delivery retries; verify its status/error monitoring in the target project.
-- Email delivery is currently generated only for actual internship start/completion events. No task/attendance/journal/goal/meeting reminder sources, scheduled reminder processor, digest delivery, FCM web-push configuration, or push-token lifecycle are implemented.
+- In-app scheduled reminders are implemented for overdue tasks, active attendance sessions without checkout, and missing daily journal entries. They use UTC Cloud Scheduler schedules, honor each user's configured quiet-hours window in the profile timezone, and rely on deterministic IDs for deduplication. Task reminders are archived when a task is completed, cancelled, or deleted. Confirm deployed Cloud Scheduler/Pub/Sub resources and end-to-end execution in the target project; source configuration alone is not deployment evidence.
+- Email lifecycle delivery is currently generated only for actual internship start/completion events. Quiet hours and digests do not defer those event-driven lifecycle updates; digest delivery, FCM web-push configuration, and push-token lifecycle are not implemented.
 - Start App Check in monitor mode, validate legitimate traffic, then enforce it for Firestore and callable Functions. The app initializes the provider in production; monitoring and enforcement must be completed in Firebase Console.
 - Add Storage Rules only when a real upload workflow is built and reviewed.
 - Deploy callable functions and verify recent auth, confirmation, retry, and deletion against a disposable test account.

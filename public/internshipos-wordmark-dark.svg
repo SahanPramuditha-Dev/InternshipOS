@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 36">
   <g transform="translate(0 2)">
-    <rect x="1" y="1" width="30" height="30" rx="8" fill="#1D3046"/>
-    <path d="M8.5 8v16" fill="none" stroke="#EDF3FA" stroke-linecap="round" stroke-width="2.5"/>
-    <path d="M13.5 10h8M13.5 16h7.5M13.5 22h5.5" fill="none" stroke="#EDF3FA" stroke-linecap="round" stroke-width="2.5"/>
-    <circle cx="23.5" cy="10" r="2.25" fill="#67C9BD"/>
+    <rect x="1" y="1" width="30" height="30" rx="8" fill="#252525"/>
+    <path d="M8.5 8v16" fill="none" stroke="#F2F2F2" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M13.5 10h8M13.5 16h7.5M13.5 22h5.5" fill="none" stroke="#F2F2F2" stroke-linecap="round" stroke-width="2.5"/>
+    <circle cx="23.5" cy="10" r="2.25" fill="#BDBDBD"/>
   </g>
-  <text x="40" y="23.5" fill="#EDF3FA" font-family="Inter, Segoe UI, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.25">Internship</text>
-  <text x="127" y="23.5" fill="#67C9BD" font-family="Inter, Segoe UI, sans-serif" font-size="17" font-weight="700" letter-spacing="-0.2">OS</text>
+  <text x="40" y="23.5" fill="#F2F2F2" font-family="Inter, Segoe UI, sans-serif" font-size="17" font-weight="600" letter-spacing="-0.25">Internship</text>
+  <text x="127" y="23.5" fill="#BDBDBD" font-family="Inter, Segoe UI, sans-serif" font-size="17" font-weight="700" letter-spacing="-0.2">OS</text>
 </svg>

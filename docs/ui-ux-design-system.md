@@ -49,46 +49,63 @@ Tokens are semantic CSS custom properties. Components must use these tokens rath
 
 ### Color palette
 
+The interface uses a white/black/grayscale palette in both themes. This applies to
+surfaces, text, controls, charts, and status treatments. Distinguish success, warning,
+and destructive/error states with labels, icons, and contrast—not green, amber, or red.
+
 | Semantic token | Light | Dark | Intended use |
 |---|---|---|---|
-| `canvas` | `#F5F6F5` | `#111816` | App background |
-| `surface` | `#FFFFFF` | `#151F2C` | Main content, dialogs |
-| `surface-raised` | `#FFFFFF` | `#1B2837` | Menus, popovers, raised panels |
-| `surface-muted` | `#EEF1EF` | `#222D29` | Secondary sections, selected rows |
-| `surface-hover` | `#E7EBE8` | `#2A3732` | Hovered interactive surface |
-| `border` | `#DCE2DE` | `#34413B` | Subtle dividers; not the sole control affordance |
-| `border-strong` | `#BFCAC4` | `#4B5B53` | Focus-adjacent and emphasized borders |
-| `control-border` | `#7A8981` | `#7D9085` | Outlined controls where the boundary is the only affordance; at least 3:1 against listed surfaces |
-| `text-primary` | `#182923` | `#EDF4EF` | Headings and primary content |
-| `text-secondary` | `#485851` | `#C0CDC5` | Body text |
-| `text-muted` | `#5D6C64` | `#A1B0A7` | Supporting labels; do not use for essential instructions |
-| `accent` | `#315F57` | `#A4CBB9` | Links, selected navigation, focus ring |
-| `accent-hover` | `#244B44` | `#C1DCCD` | Hover/focus accent |
-| `accent-subtle` | `#E8F1ED` | `#253A31` | Selected background, informational callout |
-| `accent-action-bg` | `#315F57` | `#8CBBA5` | Primary button background |
-| `accent-action-text` | `#FFFFFF` | `#14251D` | Primary button foreground |
-| `teal` | `#176E68` | `#67C9BD` | Secondary action and timeline category |
-| `success-text` | `#176344` | `#8AD5AE` | Success status |
-| `success-surface` | `#E7F5EE` | `#17352B` | Success background |
-| `warning-text` | `#815009` | `#F2C26D` | Warning status |
-| `warning-surface` | `#FFF4DC` | `#3B2E18` | Warning background |
-| `danger-text` | `#A12828` | `#F3958E` | Error/destructive status |
-| `danger-surface` | `#FDECEC` | `#3A2023` | Error background |
-| `focus-ring` | `#315F57` | `#A4CBB9` | Visible keyboard focus |
+| `canvas` | `#F5F5F5` | `#101010` | App background |
+| `surface` | `#FFFFFF` | `#171717` | Main content, dialogs |
+| `surface-raised` | `#FFFFFF` | `#1F1F1F` | Menus, popovers, raised panels |
+| `surface-muted` | `#EFEFEF` | `#202020` | Secondary sections, selected rows |
+| `surface-hover` | `#E5E5E5` | `#2A2A2A` | Hovered interactive surface |
+| `border` | `#DCDCDC` | `#303030` | Subtle dividers; not the sole control affordance |
+| `border-strong` | `#B8B8B8` | `#525252` | Emphasized borders |
+| `control-border` | `#737373` | `#737373` | Outlined controls where the boundary is the only affordance |
+| `accent-border` | `#C7C7C7` | `#525252` | Selected and informational surface borders |
+| `text-primary` | `#171717` | `#F5F5F5` | Headings and primary content |
+| `text-secondary` | `#404040` | `#D4D4D4` | Body text |
+| `text-muted` | `#737373` | `#A3A3A3` | Supporting labels |
+| `accent` | `#262626` | `#E5E5E5` | Links, selected navigation, focus ring |
+| `accent-hover` | `#171717` | `#FFFFFF` | Hover/focus accent |
+| `accent-subtle` | `#F0F0F0` | `#262626` | Selected background, informational callout |
+| `accent-action-bg` | `#171717` | `#F5F5F5` | Primary button background |
+| `accent-action-text` | `#FFFFFF` | `#171717` | Primary button foreground |
+| `teal` compatibility token | `#525252` | `#A3A3A3` | Legacy name; render grayscale only |
+| `success-text` | `#303030` | `#E5E5E5` | Success status |
+| `success-surface` | `#F3F3F3` | `#282828` | Success background |
+| `warning-text` | `#292929` | `#EEEEEE` | Warning status |
+| `warning-surface` | `#EBEBEB` | `#303030` | Warning background |
+| `danger-text` | `#171717` | `#FFFFFF` | Error/destructive status |
+| `danger-surface` | `#E3E3E3` | `#3A3A3A` | Error background |
+| `focus-ring` | `#171717` | `#F5F5F5` | Visible keyboard focus |
 
-Use semantic text and icon labels in addition to color. Category colors for meetings, learning, development, and unplanned work must also have text/shape labels.
+Chart series use distinct grayscale values: development `#262626`/`#F5F5F5`, meetings `#525252`/`#D4D4D4`, learning `#737373`/`#B8B8B8`, testing `#8A8A8A`/`#A3A3A3`, and target lines `#737373`/`#A3A3A3` (light/dark). Event categories also use grayscale shades with text labels. Pair series with patterns or labels where useful; never rely on shade alone to convey meaning.
 The subtle `border` token is for separation, not control recognition. Outlined fields and controls that rely on a boundary use `control-border`, a contrasting fill, or another non-color affordance; focused controls additionally use `focus-ring`.
 
 ### Typography
 
 - **Family:** Inter with system sans-serif fallbacks; no remote font request is required for baseline operation.
 - **Display:** 28/32/40 px, weight 600, tight but readable line-height.
-- **Page title:** 24/28/32 px, weight 600.
+- **Page title:** 24–32 px, weight 600; use the shared `.page-title` style on product, account, legal, and onboarding pages.
 - **Section title:** 16/18/20 px, weight 600.
 - **Body:** 14/16 px, weight 400, line-height 1.5–1.65.
-- **Compact metadata:** 12/13 px, weight 400 or 500; never use below 12 px for essential content.
+- **Compact metadata:** 12/13 px, weight 400 or 500; keep essential labels and statuses at 12 px or larger.
 - **Labels:** 13/14 px, weight 500.
 - **Numeric metrics:** tabular numerals; avoid oversized values unless they are the page's main result.
+
+### Page and subpage consistency guidelines
+
+- Every product page and nested page uses one primary page title styled with `.page-title`, a short `.page-description` where context is needed, and `.page-eyebrow` only for useful orientation. Keep the shared heading directly on the page canvas rather than in a separate banner or card, and do not duplicate the title in a second banner.
+- Keep the main content centered and readable: app workspace pages use the shared `.app-main` shell (maximum 88 rem, 20 px mobile gutters, 32 px wider-screen gutters). Focused legal and account pages may use narrower reading widths, but keep the same title, text, control, and surface tokens.
+- Use a steady spacing rhythm: 24–32 px between major sections, 16–20 px inside related groups, and 8–12 px between labels and controls. Avoid wrapping each row or subsection in its own card.
+- Use the shared neutral surface/border/radius tokens for cards, inputs, tables, dialogs, and navigation in both themes. Statuses also use grayscale, with labels and icons conveying success, warning, or error.
+- Standard controls are 40 px high; primary actions and mobile touch targets should be at least 44 px. Keep form labels visible, focus rings clear, and compact metadata readable.
+- Single-select triggers align to the width of their related fields; their menus use the shared raised surface, semantic theme tokens, bounded viewport scrolling, and collision handling. Do not rely on browser-native picker styling for single-choice fields; retain native multi-select list controls.
+- Product, history, notification, and account-settings subpages should preserve their distinct information architecture while sharing the same page title, description, spacing, control, and feedback patterns. Authentication, onboarding, and legal reading may retain specialized layouts, but must use the same tokens and responsive rules.
+- On narrow authentication screens, prioritize the form by hiding decorative hero-only journey and welcome panels. When switching sign-in modes, move keyboard focus to the new form heading and scroll the form card into view with reduced-motion support. Associate validation feedback with its field and focus/scroll to the first invalid field; group required legal acknowledgements under a descriptive legend. Disable mode-switch controls while an authentication request is running.
+- Check loading, empty, error, and populated states in light and dark themes. At 320, 390, 768, 1024, and 1440 px, prevent page-level horizontal overflow; any intentional table scrolling must stay inside its table region.
 
 ### Spacing, shape, elevation, and motion tokens
 
@@ -96,22 +113,23 @@ The subtle `border` token is for separation, not control recognition. Outlined f
 |---|---|
 | Spacing | 0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64 px |
 | Control heights | 32 px compact, 40 px standard, 44 px touch target |
-| Radius | 4 px subtle, 6 px control, 8 px card/control, 12 px dialog; full-pill only for compact status badges |
+| Radius | 4 px subtle, 9 px control, 14 px surface/card, 18 px dialog; full-pill only for compact status badges |
 | Shadow | Light: restrained `0 8px 24px -18px`; Dark: avoid broad glow, use border plus `0 8px 24px -18px` |
 | Transition | 100 ms press, 140 ms hover, 180 ms menu, 220 ms page, 360 ms theme reveal |
 | Easing | `cubic-bezier(.2,.8,.2,1)` for entering; `cubic-bezier(.4,0,1,1)` for exit |
 | Breakpoints | 480, 640, 768, 1024, 1280, 1440 px; align with existing Tailwind breakpoints where possible |
-| Z-index | base 0, sticky header 10, sidebar 20, popover 30, modal/drawer 40, toast 50, theme reveal 60 |
+| Z-index | base 0, sticky header 10, sidebar 20, popover 30, toast 50, theme reveal 60, custom modal/drawer 120; native modal dialogs use the browser top layer |
 
-Prefer borders and spacing over extra shadows. Cards use square-ish 8 px corners; do not wrap every region in a separate rounded card.
+Prefer borders and spacing over extra shadows. Use the 9 px control radius and 14 px surface radius; do not wrap every region in a separate rounded card.
 
-The shared stylesheet exposes `--radius-control`, `--radius-surface`, `--radius-dialog`, `--shadow-soft`, and `--shadow-popover` alongside the color tokens. App routes share the same sticky sidebar/header treatment, selected navigation state, responsive mobile navigation, input focus treatment, and reduced-motion behavior. The active internship overview uses its own visual emphasis; supporting navigation and workspace metrics stay inline rather than becoming repeated tiles.
+The shared stylesheet exposes `--radius-control`, `--radius-surface`, `--radius-dialog`, `--shadow-soft`, and `--shadow-popover` alongside the color tokens. Fixed overlays must cover the viewport; avoid transform animations on page containers because transformed ancestors constrain fixed descendants. Dashboard, internship workspace/history, and notification routes use the shared application shell. Authentication, onboarding, privacy, and legal reading use focused shells; they still share page typography, color, spacing, field, and focus conventions. The active internship overview uses its own visual emphasis; supporting navigation and workspace metrics stay inline rather than becoming repeated tiles.
 
 ## 4. Theme system
 
 ### Modes and persistence
 
 - Three user choices: **Light**, **Dark**, **System**.
+- Expose choices through one compact appearance button and a theme-aware popover on desktop and mobile; show the current mode beside its icon on desktop, use an icon-only trigger on narrow screens, show the selected choice with a checkmark, and keep the trigger's accessible name and expanded state current.
 - Keep the existing light theme as the initial default. System mode follows `prefers-color-scheme` only after the user selects it.
 - Persist the account choice in `users/{uid}.preferences.theme`; mirror the choice in `localStorage` under `internshipos.theme` for pre-auth rendering and fast boot.
 - Once an authenticated profile loads, its saved preference is authoritative. On a theme change, update the local mirror immediately and persist the account preference; if the Firestore write fails, keep the local appearance and show an actionable sync error.
@@ -140,8 +158,8 @@ Build local Tailwind components with shadcn/ui conventions and Radix primitives 
 | Button | Primary, secondary, outline, ghost, danger; compact/standard | Native button, pending state, visible focus, disabled state |
 | Icon button | 32/40/44 px | Required accessible name; tooltip at desktop, no tooltip dependency for mobile |
 | Input / textarea | Default, search, invalid, read-only | Persistent label, error described via `aria-describedby`, autocomplete |
-| Select / dropdown | Native select for simple fields; Radix Select/Dropdown for rich menus | Arrow-key operation, selected state announced |
-| Dialog / confirmation | Centered desktop dialog; bottom sheet/full-screen mobile drawer | Radix Dialog, focus trap/restore, Escape behavior, explicit destructive copy |
+| Select / dropdown | Single-selects use the shared Radix-based `AppSelect`: a theme-aware trigger and collision-aware popover with consistent selected, focused, disabled, and scroll states. Action menus use semantic buttons/popovers. | Preserve native form names, values, reset behavior, and change events through the visually hidden native select; keep multi-selects as native list controls. Support keyboard navigation and Escape. |
+| Dialog / confirmation | Centered desktop dialog; bottom sheet/full-screen mobile dialog. Keep contextual detail panels as clearly identified drawers. | Native dialog or labelled app dialog, focus trap/restore, Escape behavior, explicit destructive copy; use the shared confirmation dialog instead of browser-native prompts. |
 | Tabs | Underline or subtle segmented treatment | Radix Tabs, arrow-key navigation, URL state only where useful |
 | Tooltip / popover | Small neutral surface | Radix Tooltip/Popover, no essential content only in tooltip |
 | Badge / status | Neutral, info, success, warning, danger | Text label always present; color is supplementary |
@@ -162,20 +180,20 @@ Use a single component vocabulary and semantic tokens across light/dark themes. 
 
 ### Desktop
 
-- **Sidebar:** 248 px expanded, 64 px collapsed; collapse preference is local UI state. Tooltips and `aria-label`s accompany icon-only mode.
+- **Sidebar:** Current implementation is 256 px expanded and 72 px collapsed; collapse preference is local UI state. Tooltips and `aria-label`s accompany icon-only mode.
 - **Sidebar top:** InternshipOS mark/wordmark and an internship context selector. The selector offers the active internship and completed history; it does not imply shared-team workspaces.
 - **Primary navigation, in this order:** Dashboard; My Internship; Daily Journal; Tasks; Attendance; Skills & Learning; Goals & Milestones; Knowledge Vault; Career Development; Reports & Analytics; Settings.
 - Group the first five as **Workspace** and the next five as **Growth**; Settings stays at the bottom. Keep user identity in a profile menu at the bottom.
-- **Top bar:** breadcrumb/page title, global search trigger, notification center, appearance toggle, and profile menu. Keep the bar 56 px high and sticky only if content length benefits.
+- **Top bar:** global search trigger, notification center, appearance toggle, and profile menu. Show a breadcrumb or page context only when it adds orientation; do not repeat the main page title. Current shared app top bars are 64 px high; keep them sticky only where content length benefits.
 - **Global actions:** `Ctrl/Cmd+K` opens the command palette; global search, Quick Capture, and notifications are available from the shell only when their backing workflows ship. Do not expose dead controls as decoration.
-- **Content:** max width 1440 px; 24 px standard gutter, 32 px on wide screens. Dense data pages can use the full content width.
+- **Content:** current shared app content max width is 88 rem (1408 px), with 20 px mobile gutters and 32 px wider-screen gutters. Dense data pages can use the full content width.
 - **Availability:** routes not yet implemented are not presented as active links. Add a module to the live sidebar only when its primary workflow and empty/error/loading states are implemented.
 
 ### Mobile
 
-- No persistent left sidebar. Use a 56 px top bar with page title, search, and profile/More access.
-- Fixed safe-area-aware bottom bar: Dashboard, Daily Journal, Tasks, Attendance, More.
-- More opens a full-height sheet with My Internship, Skills & Learning, Goals & Milestones, Knowledge Vault, Career Development, Reports & Analytics, Settings, and profile actions.
+- No persistent left sidebar. Reuse the current 64 px top bar with page title and account/More access.
+- Fixed safe-area-aware bottom bar: Dashboard, Internship, Tasks, Attendance, More. Daily Journal and account destinations live under More.
+- More opens a safe-area-aware modal bottom sheet with Daily Journal, Internship History, Notifications, notification preferences, Privacy & Data, and profile actions. Dim the page behind it, cover the bottom bar, lock background scrolling, trap keyboard focus, and close on Escape or backdrop activation. Add future destinations only when their workflows ship.
 - Minimum 44 x 44 px touch targets; retain clear labels for selected navigation.
 - Search and command palette become full-screen dialogs. Avoid hover-only actions and horizontal scrolling.
 
@@ -220,13 +238,13 @@ All screens share page title, breadcrumbs where useful, a clear primary action, 
 
 ### Daily Journal / Work Log
 
-- **Calendar:** compact month grid with record indicators and an accessible agenda/list alternative; month paging does not fetch entire history.
-- **Daily editor:** priorities at the top, then activity timeline, learning, challenges/solutions, reflection, and tomorrow focus. Autosave state remains visible near the editor.
+- **Calendar/history:** compact month grid with record indicators plus timeline/list views. History is cursor-paged and bounded to the selected date range; search applies to loaded previews and offers a "load more" action.
+- **Daily editor:** title, summary, freeform writing, optional reflection prompts, tags, and links to existing tasks, skills, goals, and events. Debounced Firestore autosave, explicit save/publish, session-scoped draft recovery, and visible saved/offline/error states.
 - **Activity timeline:** chronological cards with start/end, calculated duration, type, optional task link, unplanned marker, and edit action. A quick-add row is available between activities.
 - **Meeting activity:** title/date, participants, discussion points, decisions, action items, follow-up date.
 - **Weekly reflection:** prompt sections for accomplishments, difficulties, skill improvement, supervisor feedback, and next-week focus.
-- **Search/filter:** dates, activity type, task, and tags; display whether a result is local draft or cloud record.
-- Provide conflict comparison with explicit Keep local / Use cloud / Merge actions and a new revision after resolution.
+- Rich-text formatting, attachments, AI assistance, and links to milestones/resources/responsibilities remain future work; do not imply these are supported until implemented and secured.
+- Search currently covers loaded entry previews and tags. Keep the scope visible; full-text body search, advanced filters, and conflict merge actions require separate design and data-query work.
 
 ### Tasks
 
@@ -319,9 +337,9 @@ All screens share page title, breadcrumbs where useful, a clear primary action, 
 
 - **Mark concept:** a compact rounded-square notebook/timeline symbol: one vertical spine, three ascending horizontal record strokes, and one small terminal marker at the upper-right. It represents structured daily records and forward progress without a graduation-cap, robot, brain, or generic checkmark.
 - **Silhouette:** use a centered 24 x 24 px composition on a 32 x 32 px viewBox; keep rounded strokes at least 2 px wide and the progress marker distinct at favicon scale. Avoid fine detail that disappears below 16 px.
-- **Wordmark:** “InternshipOS” in Inter Semibold; “Internship” primary text and “OS” teal accent, optically centered with the mark and with monochrome variants for small contexts.
-- **Theme support:** dark ink mark on light surfaces; light mark on dark surfaces; accent limited to the timeline marker.
-- **Assets:** `public/internshipos-mark.svg` is the compact mark; `public/favicon.svg` is the SVG favicon; `public/internshipos-wordmark-light.svg` and `public/internshipos-wordmark-dark.svg` provide theme-specific wordmarks; `public/app-icon.svg` and `public/app-icon-maskable.svg` are app-icon variants. Keep the dark ink, warm-white mark, and restrained teal terminal point consistent. Do not use raster gradients.
+- **Wordmark:** “InternshipOS” in Inter Semibold; keep “Internship” and “OS” in the same neutral palette, optically centered with the mark.
+- **Theme support:** dark ink mark on light surfaces; light mark on dark surfaces; timeline marker stays neutral in both.
+- **Assets:** `public/internshipos-mark.svg` is the compact mark; `public/favicon.svg` is the SVG favicon; `public/internshipos-wordmark-light.svg` and `public/internshipos-wordmark-dark.svg` provide theme-specific wordmarks; `public/app-icon.svg` and `public/app-icon-maskable.svg` are app-icon variants. Keep the mark and terminal point neutral and high-contrast in both themes. Do not use raster gradients.
 - **Third-party marks:** use Google's official mark only on the real Google auth action. Do not add decorative technology logos.
 
 ## 11. Recommended dependencies
@@ -503,7 +521,7 @@ Every data-backed module uses the same explicit state vocabulary. Do not infer c
 - Do not put journal text, meeting participants, task notes, or attachment names in notification previews. Default notifications to a generic type and time; reveal details only after the user opens the authenticated app.
 - The free-first release stores evidence links/metadata, not uploaded employer files. Validate allowed URL schemes, show the destination domain, and warn before opening an external link. Do not encourage company secrets or restricted data.
 - On sign-out/account switch, clear in-memory queries and listeners. Partition local drafts by UID; warn if unsynced content exists and never show one account's draft in another account.
-- Do not persist Firestore document caches by default. Offline support may preserve an explicitly disclosed, UID-scoped journal draft in IndexedDB; show its local/synced state and provide a clear-data action.
+- Do not persist Firestore document caches by default. The current editor uses UID/internship/date-scoped `sessionStorage` only for draft recovery in the active browser tab; disclose that it is local, keep it separate across accounts, and clear it after sync. A durable offline store requires an explicit data policy and clear-data controls.
 - Destructive actions require a confirmation that names the effect, a recent reauthentication step where required, and a recoverable error state. Never rely on color or a single destructive click.
 
 ### Interaction governance
@@ -527,7 +545,7 @@ This is the canonical inventory. Implement once in shared UI/layout folders; fea
 | `Card` / `SectionHeader` | Plain, bordered, interactive, compact | No nested-card overuse; interactive card has one clear action | Planned shared primitives |
 | `Badge` / `StatusIndicator` | Neutral, info, success, warning, danger; sync states | Text/icon accompanies color; status announced when it changes | Planned shared primitives |
 | `Avatar` | Initials, verified image, unavailable image | Decorative image hidden; account identity available to assistive tech | Planned shared primitive |
-| `Dialog` / `Drawer` / `ConfirmDialog` | Center dialog, mobile sheet, destructive confirmation | Focus trap/restore, Escape, safe-area padding, explicit effect copy | Planned; use Radix when shipped |
+| `Dialog` / `Drawer` / `ConfirmDialog` | Center dialog, mobile sheet, intentional contextual drawer, destructive confirmation | Focus trap/restore, Escape, safe-area padding, explicit effect copy | Implemented with native dialogs, app overlays, and shared confirmation provider |
 | `Tabs` / `Dropdown` / `Popover` / `Tooltip` | Selected, open, disabled, descriptive | Keyboard patterns match primitive; tooltip never holds essential information | Planned; add Radix primitives per use |
 | `DataTable` / `ResponsiveList` | Sortable table; stacked mobile rows; empty/loading/error | Semantic headers, mobile equivalent, no horizontal overflow | Planned shared pattern |
 | `Calendar` / `CalendarCell` | Today, selected, has-record, leave/holiday, outside-month | Keyboard date navigation and full date/status label | Planned shared pattern |

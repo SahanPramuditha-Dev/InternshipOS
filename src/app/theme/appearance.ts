@@ -32,5 +32,5 @@ export function applyResolvedTheme(preference: ThemePreference, theme: ResolvedT
   root.style.colorScheme = theme;
 
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (themeColor) themeColor.content = theme === "dark" ? "#0E1521" : "#F5F7FA";
+  if (themeColor) themeColor.content = theme === "dark" ? "#101010" : "#F5F5F5";
 }

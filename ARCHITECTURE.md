@@ -1,18 +1,18 @@
 # InternshipOS Architecture
 
-**Architecture status:** Foundation implemented; feature architecture is planned and should be introduced incrementally with shipped modules.  
+**Architecture status:** Core internship and productivity workflows are implemented; production hardening and additional modules remain.
 **Product model:** Independent personal workspaces; no employer/team shared workspace.
 
 ## Current runtime
 
 - React 19, TypeScript strict mode, Vite 8, Tailwind CSS 4.
-- React Router exposes `/` for the workspace, `/notifications` and `/settings/notifications` for authenticated notification workflows, and a development-only `/design-review` route.
+- React Router exposes authenticated internship, dashboard, journal, tasks, goals, calendar, skills, attendance, reports, notification, and privacy workflows. Knowledge and Achievements are explicitly marked development-only; `/design-review` is available only in development builds.
 - `AppProviders` owns a shared TanStack Query client. Defaults are 60-second query stale time, five-minute garbage collection, one query retry, no focus refetch, and no mutation retry.
 - `AuthProvider` observes Firebase Authentication and gates private profile initialization on verified email.
 - `ThemeProvider` resolves Light/Dark/System and syncs theme preference for authenticated profiles.
-- Firebase modular SDK initialization is lazy. Authentication, Firestore, and Functions emulators are connected in local development when configured.
-- The production workspace is an internship management page. The visual dashboard/journal/tasks/attendance gallery is development-only and does not persist data.
-- Firebase Functions contain the account-deletion callable and notification lifecycle/unread-counter triggers.
+- Firebase modular SDK initialization is lazy. Authentication, Firestore, Functions, and Storage emulators are connected in local development when configured.
+- Firebase-backed modules cover internship management, dashboard, daily journal, tasks, attendance, calendar, goals, Skills & Learning, reports, and notifications. The design-review gallery uses illustrative in-memory data and is not included in production builds.
+- Firebase Functions provide account/workspace/internship deletion, scheduled overdue-task/missing-checkout/journal reminders, internship lifecycle notifications, task-reminder resolution, and the notification unread counter.
 
 ## Existing source boundaries
 
@@ -20,18 +20,21 @@
 src/
   app/                 providers and theme
   features/
-    account/           current-schema export and deletion client
+    account/           current-schema export, reports, and deletion client
     auth/              auth actions, provider, profile
+    development/       explicitly marked placeholder routes
     design-review/     development-only illustrative gallery
     internship/        internship persistence and workday calculation
-    notifications/     paginated center, preferences, unread summary, in-app lifecycle records
-    workspace/         current shell and internship UI
+    notifications/     paginated center, preferences, reminders, unread summary, lifecycle records
+    productivity/      dashboard, journal, tasks, attendance, calendar, goals, and skills
+    reports/           data-backed summaries and export/print views
+    workspace/         internship UI and shared workspace context
   lib/firebase/        lazy Firebase client
   pages/               not-found page
-functions/src/         trusted account-deletion operation
+functions/src/         trusted account operations and notification automation
 ```
 
-Notification records are rooted under `users/{uid}`. Trusted Firestore triggers create notifications for internship start/completion and maintain a transactional unread counter with event-ID idempotency. Client Rules deny notification creation and counter writes, and allow only owner state changes for read/archive timestamps. An opted-in, verified user can receive lifecycle email through Firebase Trigger Email when both email-delivery flags are explicitly enabled and the extension is configured; it is disabled by default and has not been tested against SMTP. Scheduled reminders and push delivery are not active; task, attendance, journal, meeting, and goal event generators must be added with their source modules.
+Notification records are rooted under `users/{uid}`. Trusted Firestore triggers create internship lifecycle notifications and maintain a transactional unread counter with event-ID idempotency. Scheduled Functions create overdue-task, missing-attendance-checkout, and daily-journal reminders; task reminders are resolved when the task is completed, cancelled, or deleted. Client Rules deny notification creation and counter writes, and allow only owner state changes for read/archive timestamps. An opted-in, verified user can receive lifecycle email through Firebase Trigger Email when both email-delivery flags are explicitly enabled and the extension is configured. Email delivery remains disabled by default and SMTP delivery has not been verified. Browser push and notification digests are not implemented.
 
 `WorkspacePage.tsx` currently combines shell, profile and internship queries, forms, status transitions, export, and deletion UI. Avoid expanding it with additional modules. Introduce feature routes and service/domain boundaries as workflows ship rather than undertaking an unrelated rewrite.
 
@@ -62,7 +65,7 @@ flowchart LR
 - **Feature services:** runtime validation and bounded reads/writes; no UI behavior.
 - **Firebase client:** lazy SDK setup and emulator wiring.
 - **Security Rules:** authoritative user ownership and document shape/state validation.
-- **Cloud Functions:** trusted operations such as account deletion; validate caller identity and input at the boundary.
+- **Cloud Functions:** trusted account operations and notification automation; validate caller identity and input at the boundary.
 - **TanStack Query:** transient request state only. It is not a durable offline store.
 - **IndexedDB:** only explicit, UID-scoped unsynchronized journal drafts. Do not duplicate the whole Firestore cache there.
 
@@ -108,7 +111,8 @@ No broad state library is required yet. Add Zustand only if real cross-route eph
 
 ## Operational architecture decisions
 
-- Cloudflare Pages is the recommended static frontend host; Firebase remains the authentication/data backend.
-- `deleteMyAccount` is a Firebase Functions v2 callable in `us-central1`, Node.js 22. Deployment requires a billing-enabled Firebase plan.
-- There is no production deployment, CI workflow, App Check enforcement, Storage workflow, monitoring, or backup automation configured at audit time.
+- Cloudflare Workers Static Assets is the recommended frontend host; Firebase remains the authentication/data backend.
+- Firebase Functions v2 callables and scheduled triggers run in `us-central1` on Node.js 22. Deployment requires a billing-enabled Firebase plan.
+- CI is configured, but hosted CI execution, production deployment, App Check enforcement, monitoring, budget alerts, and backup automation have not been verified.
+- Storage Rules and optional private evidence attachments are implemented; production bucket configuration, deployment, and deletion verification remain release gates.
 - See [DEPLOYMENT.md](./DEPLOYMENT.md), [SECURITY.md](./SECURITY.md), and [DATABASE_SCHEMA.md](./DATABASE_SCHEMA.md).

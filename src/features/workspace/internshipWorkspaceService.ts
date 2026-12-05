@@ -61,6 +61,31 @@ export interface ScheduleException {
   date: string;
   type: "holiday" | "leave" | "nonWorkingDay" | "specialWorkingDay";
   note: string;
+  leaveType?: "annual" | "sick" | "emergency" | "university" | "unplanned";
+  approvalStatus?: "requested" | "approved" | "unapproved";
+  halfDay?: boolean;
+  revision: number;
+}
+
+export interface LeaveRequest {
+  id: string;
+  startDate: string;
+  endDate: string;
+  leaveType: "annual" | "sick" | "emergency" | "university" | "unplanned";
+  halfDay: boolean;
+  status: "requested" | "approved" | "unapproved";
+  note: string;
+  revision: number;
+}
+
+export interface OvertimeRequest {
+  id: string;
+  date: string;
+  minutes: number;
+  reason: string;
+  source: "voluntary" | "supervisorRequested";
+  approvalStatus: "requested" | "approved" | "unapproved";
+  compensationStatus: "pending" | "approved" | "paid" | "none";
   revision: number;
 }
 
@@ -75,12 +100,51 @@ export interface InternshipReview {
   revision: number;
 }
 
-export type WorkspaceCollection = "objectives" | "responsibilities" | "contacts" | "milestones" | "scheduleExceptions" | "reviews";
-export type WorkspaceRecord = InternshipObjective | InternshipResponsibility | InternshipContact | InternshipMilestone | ScheduleException | InternshipReview;
+export type WorkspaceCollection = "objectives" | "responsibilities" | "contacts" | "milestones" | "scheduleExceptions" | "reviews" | "leaveRequests" | "overtimeRequests";
+export type WorkspaceRecord = InternshipObjective | InternshipResponsibility | InternshipContact | InternshipMilestone | ScheduleException | InternshipReview | LeaveRequest | OvertimeRequest;
 
 export interface WorkspaceRecordPage<T> {
   items: T[];
   nextCursor: QueryDocumentSnapshot | null;
+}
+
+export async function saveLeaveRequest(
+  firestore: Firestore,
+  uid: string,
+  internshipId: string,
+  request: Omit<LeaveRequest, "id" | "revision"> & Partial<Pick<LeaveRequest, "id" | "revision">>
+): Promise<void> {
+  if (!isDate(request.startDate) || !isDate(request.endDate) || request.endDate < request.startDate
+    || !["annual", "sick", "emergency", "university", "unplanned"].includes(request.leaveType)
+    || !["requested", "approved", "unapproved"].includes(request.status)
+    || typeof request.note !== "string" || request.note.length > 1000) {
+    throw new Error("Check the leave dates, type, status and note.");
+  }
+  await saveInternshipWorkspaceRecord(firestore, uid, internshipId, "leaveRequests", {
+    ...request,
+    id: request.id ?? "",
+    revision: request.revision ?? 0
+  } as LeaveRequest);
+}
+
+export async function saveOvertimeRequest(
+  firestore: Firestore,
+  uid: string,
+  internshipId: string,
+  request: Omit<OvertimeRequest, "id" | "revision"> & Partial<Pick<OvertimeRequest, "id" | "revision">>
+): Promise<void> {
+  if (!isDate(request.date) || !Number.isInteger(request.minutes) || request.minutes < 1
+    || request.minutes > 1440 || request.reason.trim().length < 3 || request.reason.length > 1000
+    || !["voluntary", "supervisorRequested"].includes(request.source)
+    || !["requested", "approved", "unapproved"].includes(request.approvalStatus)
+    || !["pending", "approved", "paid", "none"].includes(request.compensationStatus)) {
+    throw new Error("Check the overtime date, duration, reason and status.");
+  }
+  await saveInternshipWorkspaceRecord(firestore, uid, internshipId, "overtimeRequests", {
+    ...request,
+    id: request.id ?? "",
+    revision: request.revision ?? 0
+  } as OvertimeRequest);
 }
 
 export async function listInternshipWorkspaceRecords<T extends WorkspaceRecord>(
@@ -101,6 +165,29 @@ export async function listInternshipWorkspaceRecords<T extends WorkspaceRecord>(
     items: result.docs.map((document) => parseWorkspaceRecord<T>(document, collectionName)),
     nextCursor: result.docs.length === pageSize ? result.docs[result.docs.length - 1] ?? null : null
   };
+}
+
+export async function listInternshipWorkspaceCalendarRecords<T extends InternshipMilestone | ScheduleException | InternshipReview>(
+  firestore: Firestore,
+  uid: string,
+  internshipId: string,
+  collectionName: "milestones" | "scheduleExceptions" | "reviews",
+  startDate: string,
+  endDate: string
+): Promise<T[]> {
+  if (!isDate(startDate) || !isDate(endDate) || startDate > endDate) {
+    throw new Error("Choose a valid calendar date range.");
+  }
+  const sdk = await import("firebase/firestore");
+  const reference = sdk.collection(firestore, "users", uid, "internships", internshipId, collectionName);
+  const result = await sdk.getDocs(sdk.query(
+    reference,
+    sdk.where("date", ">=", startDate),
+    sdk.where("date", "<=", endDate),
+    sdk.orderBy("date", "asc"),
+    sdk.limit(200)
+  ));
+  return result.docs.map((document) => parseWorkspaceRecord<T>(document, collectionName));
 }
 
 export async function saveInternshipWorkspaceRecord(
@@ -179,7 +266,23 @@ function parseWorkspaceRecord<T extends WorkspaceRecord>(
       && (data.goalId === null || typeof data.goalId === "string");
   } else if (collectionName === "scheduleExceptions") {
     valid &&= isDate(data.date) && isScheduleExceptionType(data.type)
+      && typeof data.note === "string" && data.note.length <= 1000
+      && (!("leaveType" in data) || ["annual", "sick", "emergency", "university", "unplanned"].includes(String(data.leaveType)))
+      && (!("approvalStatus" in data) || ["requested", "approved", "unapproved"].includes(String(data.approvalStatus)))
+      && (!("halfDay" in data) || typeof data.halfDay === "boolean");
+  } else if (collectionName === "leaveRequests") {
+    valid &&= isDate(data.startDate) && isDate(data.endDate) && data.endDate >= data.startDate
+      && ["annual", "sick", "emergency", "university", "unplanned"].includes(String(data.leaveType))
+      && typeof data.halfDay === "boolean"
+      && ["requested", "approved", "unapproved"].includes(String(data.status))
       && typeof data.note === "string" && data.note.length <= 1000;
+  } else if (collectionName === "overtimeRequests") {
+    valid &&= isDate(data.date) && Number.isInteger(data.minutes)
+      && Number(data.minutes) >= 1 && Number(data.minutes) <= 1440
+      && typeof data.reason === "string" && data.reason.trim().length >= 3 && data.reason.length <= 1000
+      && ["voluntary", "supervisorRequested"].includes(String(data.source))
+      && ["requested", "approved", "unapproved"].includes(String(data.approvalStatus))
+      && ["pending", "approved", "paid", "none"].includes(String(data.compensationStatus));
   } else {
     valid &&= isDate(data.date) && isReviewType(data.type)
       && typeof data.from === "string" && data.from.length <= 120
@@ -214,11 +317,16 @@ function validateWorkspaceRecord(collectionName: WorkspaceCollection, record: Wo
           ? isMilestone(record)
           : collectionName === "scheduleExceptions"
             ? isScheduleException(record)
-            : isReview(record);
+            : collectionName === "leaveRequests"
+              ? isLeaveRequest(record)
+              : collectionName === "overtimeRequests"
+                ? isOvertimeRequest(record)
+                : isReview(record);
   if (!valid) throw new Error(`Check the fields for this internship ${collectionName.slice(0, -1)}.`);
   for (const [key, value] of Object.entries(record)) {
     const limit = key === "description" || key === "notes" ? 2000
-      : key === "expectedOutcome" ? 1000
+      : key === "note" || key === "reason" ? 1000
+        : key === "expectedOutcome" ? 1000
         : key === "actualAccomplishment" || key === "comment" ? 3000
         : key === "nextSteps" ? 2000
         : key === "category" ? 80
@@ -292,7 +400,10 @@ function isScheduleException(record: WorkspaceRecord): record is ScheduleExcepti
   return "date" in record && "note" in record && typeof record.note === "string"
     && isDate(record.date)
     && isScheduleExceptionType(record.type)
-    && record.note.length <= 1000;
+    && record.note.length <= 1000
+    && (record.leaveType === undefined || ["annual", "sick", "emergency", "university", "unplanned"].includes(record.leaveType))
+    && (record.approvalStatus === undefined || ["requested", "approved", "unapproved"].includes(record.approvalStatus))
+    && (record.halfDay === undefined || typeof record.halfDay === "boolean");
 }
 
 function isReview(record: WorkspaceRecord): record is InternshipReview {
@@ -303,6 +414,24 @@ function isReview(record: WorkspaceRecord): record is InternshipReview {
     && record.comment.length <= 3000
     && record.nextSteps.length <= 2000
     && isStringList(record.relatedGoalIds, 20);
+}
+
+function isLeaveRequest(record: WorkspaceRecord): record is LeaveRequest {
+  return "startDate" in record && "endDate" in record && isDate(record.startDate)
+    && isDate(record.endDate) && record.endDate >= record.startDate
+    && ["annual", "sick", "emergency", "university", "unplanned"].includes(record.leaveType)
+    && typeof record.halfDay === "boolean"
+    && ["requested", "approved", "unapproved"].includes(record.status)
+    && typeof record.note === "string" && record.note.length <= 1000;
+}
+
+function isOvertimeRequest(record: WorkspaceRecord): record is OvertimeRequest {
+  return "minutes" in record && isDate(record.date)
+    && Number.isInteger(record.minutes) && record.minutes >= 1 && record.minutes <= 1440
+    && typeof record.reason === "string" && record.reason.trim().length >= 3 && record.reason.length <= 1000
+    && ["voluntary", "supervisorRequested"].includes(record.source)
+    && ["requested", "approved", "unapproved"].includes(record.approvalStatus)
+    && ["pending", "approved", "paid", "none"].includes(record.compensationStatus);
 }
 
 function isStringList(value: unknown, limit: number): value is string[] {

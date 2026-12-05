@@ -1,6 +1,6 @@
 # InternshipOS Database Schema
 
-**Status:** Authentication, internships, notifications, productivity records, attendance, dashboard records, and the internship workspace's objectives, responsibilities, contacts, milestones, schedule notes, and reviews are implemented. Remaining paths below are design targets, not implemented workflows.
+**Status:** Authentication, internships, notifications, productivity records, attendance, dashboard records, Skills & Learning V1, and the internship workspace's objectives, responsibilities, contacts, milestones, schedule notes, and reviews are implemented. Cross-module reports, portfolio reuse, portable attachment export, and remaining paths below are follow-up work.
 
 ## Rules for all private records
 
@@ -33,6 +33,10 @@ users/{uid}
       sessions/{sessionId}
       revisions/{revisionId}
     skills/{skillId}
+      assessments/{assessmentId}
+      evidence/{evidenceId}
+    learningActivities/{activityId}
+    learningPaths/{learningPathId}
     weeklyReviews/{weekStart}
     dailyFocus/{businessDate}
     goals/{goalId}
@@ -95,18 +99,23 @@ Attendance records belong to `attendanceDays` and sessions; they are not activit
 - `scheduleExceptions/{exceptionId}` stores planned holiday, leave, non-working-day, or one-off working-day notes. It does not duplicate or modify actual attendance records.
 - `reviews/{reviewId}` stores dated supervisor or university check-ins, comments, next steps, and bounded goal references.
 - `skills/{skillId}` stores the skill name, starting/current/target levels (0–5), optional last assessment date, revision, schema version, and timestamps. Completing a task or learning activity never changes proficiency automatically.
+- Skill records also store category, description, learning status, last practice date, archive state, and linked-evidence count. `assessments/{assessmentId}` is append-only and stores prior/current/target self-assessed levels, reason, confidence, date, and optional evidence references.
+- `evidence/{evidenceId}` stores metadata and links to original records rather than copying them. Private optional attachments use Firebase Storage at `users/{uid}/internships/{internshipId}/skillEvidence/{skillId}/{generatedFileName}`; Storage Rules require a verified owner, safe MIME type, and at most 10 MiB.
+- `learningActivities/{activityId}` stores a learning session, skill and optional roadmap references, date, duration, resource, takeaways, application, and linked task/journal identifiers. Activities update last-practised dates but never proficiency.
+- `learningPaths/{learningPathId}` stores objectives, skill links, resources, target date, milestones, completion criteria, status, and a revision. Milestones remain embedded within this bounded record.
 - `goals/{goalId}` stores a title, description, optional target date, lifecycle status, and up to 20 milestones.
 - `dailyFocus/{businessDate}` stores up to 10 selected task IDs for that local date. Selecting a focus task does not change its due date.
 - `weeklyReviews/{weekStart}` stores accomplishments, learning, challenges, next-week improvement, and optional links to journal dates, goals, and skills. Saves use revision checks.
 - `events/{eventId}` stores a title, local date, and type (`meeting`, `report`, `evaluation`, or `reminder`).
 - `feedback/{feedbackId}` stores the feedback date, author, and comment. Feedback is append-only from the client.
 - Dashboard list queries are bounded: up to 50 skills/goals, 100 task records, 200 activity records per queried date range, 31 date-scoped daily/attendance records, and a 35-day activity heatmap. A historical custom range and the current heatmap use separate activity queries; capped results must be labeled partial rather than represented as complete totals.
+- Skills are paginated by 50; learning activities by 25, with date-filtered ranges and a 200-item cap for Calendar. Learning paths, assessments, and evidence are bounded to 50 records per query.
 
 ## Query/index policy
 
 - Current internship listing is paginated by descending `startDate` with page size 25.
 - Notification history is paginated in 25-record pages; the unread indicator listens to one summary document rather than loading the history.
-- `firestore.indexes.json` contains notification filter indexes and TTL field overrides; validate them against emulator and production queries before deployment.
+- `firestore.indexes.json` contains notification, activity, check-in, skill, learning-activity, and task reminder indexes plus TTL field overrides; validate them against emulator and production queries before deployment.
 - Add a composite index only alongside a real bounded query and test it in the emulator.
 - Disable indexing on large unqueried narrative fields where appropriate.
 - Do not query entire history for a dashboard; define a range and result cap.
@@ -114,6 +123,8 @@ Attendance records belong to `attendanceDays` and sessions; they are not activit
 ## Migrations, export, and deletion
 
 - Breaking schema changes require a tested, idempotent migration, not an unbounded login-time rewrite.
-- The version 8 JSON export contains profile, internships/revisions, objectives, responsibilities, contacts, milestones, schedule exceptions, internship reviews, journal, activities, tasks, attendance sessions/revisions, skills, goals, weekly reviews, daily focus, events, feedback, notifications, notification preferences, and legal acceptances.
-- `deleteMyAccount` recursively deletes `users/{uid}` before Auth deletion. Recursive deletion covers new descendants, but every added collection still requires explicit deletion/export tests.
-- Storage objects are not part of the current schema. If enabled later, document UID-scoped object paths and include Storage cleanup in deletion and export behavior.
+- Account exports support JSON or field-per-row CSV and select only the requested sections. Internship identity is included as context when an internship section is selected. Storage file bytes are not bundled; evidence metadata and storage paths are.
+- `deleteMyInternship` requires a verified, recently authenticated owner and an exact confirmation phrase. It recursively removes one internship subtree, its related notifications and queued notification email, its Storage prefix, and clears the profile's active pointer if necessary.
+- `resetMyWorkspaceData` requires a verified, recently authenticated owner and an exact confirmation phrase. It removes all internship subtrees, notifications, notification preferences, queued notification emails, and internship Storage files while preserving Firebase Auth, the user profile, legal acceptances, and server-maintained notification counters.
+- `deleteMyAccount` removes UID-scoped Storage objects when a bucket is configured, then recursively deletes `users/{uid}` before Auth deletion. Verify all destructive operations with the emulator and a disposable production account before release.
+- Export contains attachment metadata and storage paths, not file bytes; portable attachment export remains unimplemented.

@@ -1,20 +1,20 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
-  Bell,
+  ArrowUp,
   BookOpen,
   BriefcaseBusiness,
   CalendarDays,
   Check,
-  ClipboardList,
   Clock3,
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
   LayoutDashboard,
   ListTodo,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   Search,
   Sparkles,
@@ -27,15 +27,33 @@ import {
 } from "lucide-react";
 import { ThemeControl } from "../../app/theme/ThemeControl";
 import { MobileBottomNavigation } from "../../app/MobileBottomNavigation";
+import { appNavigation, isAppNavigationActive } from "../../app/navigation";
+import { PageHeader } from "../../app/PageHeader";
+import { useConfirm } from "../../app/ConfirmProvider";
+import { useModalFocus } from "../../app/useModalFocus";
+import {
+  enqueueOfflineMutation,
+  countOfflineMutations,
+  readOfflineMutations,
+  removeOfflineMutationPayload,
+  type OfflineMutationScope
+} from "../../lib/offlineMutationQueue";
+import { AppSelect } from "../../app/AppSelect";
+import { TasksWorkspace } from "./TasksWorkspace";
+import { CalendarWorkspace } from "./CalendarWorkspace";
+import { GoalsWorkspace, type GoalInput } from "./GoalsWorkspace";
+import { SkillsLearningWorkspace } from "./SkillsLearningWorkspace";
 import { useTheme } from "../../app/theme/ThemeProvider";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
 import { useAuth } from "../auth/AuthProvider";
 import { getUserProfile } from "../auth/profile";
-import { listInternships, transitionInternship, type Internship } from "../internship/internshipService";
+import { listInternships, listScheduleSnapshots, transitionInternship, type Internship } from "../internship/internshipService";
 import { NotificationBell } from "../notifications/NotificationBell";
 import type { TaskTrendDatum } from "./DashboardCharts";
-import { buildCumulativeHoursData, getDashboardDateRange, startOfWeek, type CumulativeHoursDatum, type DashboardPeriod } from "./dashboardCalculations";
+import { getDashboardInsights } from "./dashboardInsights";
+import { buildCumulativeHoursData, getDashboardDateRange, getScheduledWorkdayProgress, resolveScheduledDayType, startOfWeek, type CumulativeHoursDatum, type DashboardPeriod, type ScheduleSnapshot } from "./dashboardCalculations";
+import { listInternshipWorkspaceCalendarRecords, type ScheduleException } from "../workspace/internshipWorkspaceService";
 import {
   createDashboardGoal,
   createDashboardEvent,
@@ -44,13 +62,13 @@ import {
   getDailyFocus,
   getLatestSupervisorFeedback,
   getWeeklyReview,
+  listDashboardGoalPage,
   listDashboardEvents,
   listDashboardGoals,
   listDashboardSkills,
   saveDailyFocus,
   saveWeeklyReview,
   updateDashboardGoal,
-  updateDashboardSkill,
   type DashboardGoal,
   type DashboardEvent,
   type DashboardSkill,
@@ -60,8 +78,11 @@ import {
 } from "./dashboardService";
 import {
   createActivity,
+  correctAttendanceSession,
+  createManualAttendanceSession,
   createTask,
   deleteActivity as removeActivity,
+  deleteDailyLog,
   endAttendanceSession,
   endAttendanceBreak,
   getAttendanceSession,
@@ -72,28 +93,39 @@ import {
   listAttendanceSessions,
   listDeletedActivities,
   listDailyLogs,
+  listDailyLogHistoryPage,
+  listTaskPage,
   listTasks,
   localDateTimeToInstant,
   recordAttendanceDay,
   restoreActivity,
+  restoreDailyLog,
   saveDailyLog,
   startAttendanceBreak,
   startAttendanceSession,
+  updateActivity as updateActivityRecord,
   updateTaskStatus,
   updateTaskPriority,
+  updateTask,
+  setTaskArchived,
+  deleteTask as removeTaskRecord,
+  restoreTask,
+  getTaskById,
   type Activity,
   type ActivityCategory,
+  type ActivityInput,
   type AttendanceDay,
   type AttendanceDayType,
   type AttendanceSession,
+  type DailyLog,
+  type DailyLogHistoryPage,
   type TaskInput,
   type TaskPriority,
   type TaskSource,
   type TaskStatus,
   type Task
 } from "./productivityService";
-
-type Section = "dashboard" | "journal" | "tasks" | "attendance";
+type Section = "dashboard" | "journal" | "tasks" | "attendance" | "calendar" | "skills" | "goals";
 const initialInternshipCursor: QueryDocumentSnapshot | null = null;
 const WeeklyHoursChart = lazy(async () => {
   const charts = await import("./DashboardCharts");
@@ -122,20 +154,44 @@ const navigation: Array<{ id: Section; label: string; Icon: typeof LayoutDashboa
   { id: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { id: "journal", label: "Daily journal", Icon: BookOpen },
   { id: "tasks", label: "Tasks", Icon: ListTodo },
-  { id: "attendance", label: "Attendance", Icon: CalendarDays }
+  { id: "goals", label: "Goals & Milestones", Icon: Target },
+  { id: "calendar", label: "Calendar", Icon: CalendarDays },
+  { id: "skills", label: "Skills & Learning", Icon: GraduationCap },
+  { id: "attendance", label: "Attendance", Icon: Clock3 }
+];
+
+const dashboardPeriodOptions: Array<{ value: DashboardPeriod; label: string }> = [
+  { value: "thisWeek", label: "This week" },
+  { value: "lastWeek", label: "Last week" },
+  { value: "thisMonth", label: "This month" },
+  { value: "lastMonth", label: "Last month" },
+  { value: "custom", label: "Custom" }
 ];
 
 export function ProductivityPage({ sectionOverride }: { sectionOverride: Section }) {
   const section = sectionOverride;
+  const { pathname } = useLocation();
   const { user, signOut } = useAuth();
   const queryClient = useQueryClient();
-  const [searchParams] = useSearchParams();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("internshipos:sidebar-collapsed") === "true"
+  );
   const [actionError, setActionError] = useState("");
+  const [taskUndoIds, setTaskUndoIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [offlineMutationCount, setOfflineMutationCount] = useState(0);
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>("thisWeek");
   const [customRange, setCustomRange] = useState({ start: "", end: "" });
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+  const profileMenuTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    window.localStorage.setItem("internshipos:sidebar-collapsed", String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
 
   const profileQuery = useQuery({
     queryKey: ["profile", user?.uid],
@@ -166,6 +222,123 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
   const dashboardInternship = activeInternship ?? internshipReadyToStart ?? historicalInternship;
   const internship = section === "dashboard" ? dashboardInternship : activeInternship;
   const contextInternship = activeInternship ?? internshipReadyToStart ?? historicalInternship;
+  const offlineMutationScope: OfflineMutationScope | null = user && internship
+    ? { userId: user.uid, internshipId: internship.id }
+    : null;
+
+  useEffect(() => {
+    if (!offlineMutationScope) {
+      setOfflineMutationCount(0);
+      return;
+    }
+    const updateCount = () => setOfflineMutationCount(countOfflineMutations(offlineMutationScope));
+    window.addEventListener("storage", updateCount);
+    const interval = window.setInterval(updateCount, 2000);
+    updateCount();
+    return () => {
+      window.removeEventListener("storage", updateCount);
+      window.clearInterval(interval);
+    };
+  }, [offlineMutationScope?.userId, offlineMutationScope?.internshipId]);
+
+  const scheduleSnapshotsQuery = useQuery({
+    queryKey: ["internship-schedule-snapshots", user?.uid, contextInternship?.id],
+    enabled: Boolean(user && contextInternship),
+    queryFn: async () => {
+      const client = await getFirebaseClient();
+      if (!client || !user || !contextInternship) return [];
+      return listScheduleSnapshots(await client.getFirestore(), user.uid, contextInternship.id);
+    }
+  });
+
+  useEffect(() => {
+    if (!user || !internship) return;
+    const flushMutations = async () => {
+      if (!navigator.onLine) return;
+      const scope = { userId: user.uid, internshipId: internship.id };
+      const queued = readOfflineMutations(scope);
+      if (!queued.length) return;
+      const firestore = await getFirestore();
+      for (const mutation of queued) {
+        try {
+          if (mutation.kind === "taskStatus") {
+            const payload = mutation.payload as { taskId: string; status: TaskStatus };
+            await updateTaskStatus(firestore, user.uid, internship.id, payload.taskId, payload.status);
+          } else if (mutation.kind === "taskUpdate") {
+            const payload = mutation.payload as { taskId: string; input: TaskInput };
+            await updateTask(firestore, user.uid, internship.id, payload.taskId, payload.input);
+          } else if (mutation.kind === "attendanceToggle") {
+            const payload = mutation.payload as { businessDate: string; timezone: string };
+            const sessions = await listAttendanceSessions(firestore, user.uid, internship.id, payload.businessDate);
+            const activeSession = sessions.find((session) => session.checkOutAt === null);
+            if (activeSession) {
+              await endAttendanceSession(firestore, user.uid, internship.id, payload.businessDate, activeSession.id);
+            } else {
+              await startAttendanceSession(firestore, user.uid, internship.id, payload.businessDate, payload.timezone);
+            }
+          } else if (mutation.kind === "attendanceBreak") {
+            const payload = mutation.payload as { businessDate: string; sessionId: string; activeBreakId: string | null };
+            if (payload.activeBreakId) {
+              await endAttendanceBreak(
+                firestore,
+                user.uid,
+                internship.id,
+                payload.businessDate,
+                payload.sessionId,
+                payload.activeBreakId
+              );
+            } else {
+              await startAttendanceBreak(
+                firestore,
+                user.uid,
+                internship.id,
+                payload.businessDate,
+                payload.sessionId
+              );
+            }
+          } else {
+            continue;
+          }
+          removeOfflineMutationPayload(mutation.kind, mutation.payload, scope);
+        } catch {
+          // Keep this mutation queued for a later retry.
+        }
+      }
+      setOfflineMutationCount(countOfflineMutations(scope));
+      await invalidateProductivity();
+    };
+    window.addEventListener("online", flushMutations);
+    if (navigator.onLine) void flushMutations();
+    return () => window.removeEventListener("online", flushMutations);
+  }, [internship, user, invalidateProductivity]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !profileMenuRef.current?.contains(event.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setProfileMenuOpen(false);
+      profileMenuTriggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [profileMenuOpen]);
+
+  useEffect(() => {
+    const updateScrollControl = () => setShowBackToTop(window.scrollY > 520);
+    updateScrollControl();
+    window.addEventListener("scroll", updateScrollControl, { passive: true });
+    return () => window.removeEventListener("scroll", updateScrollControl);
+  }, []);
+
   useEffect(() => {
     if (
       profile?.activeInternshipId
@@ -187,6 +360,9 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
   const journalDate = parseDateParam(searchParams.get("date"), today);
   const monthStart = `${today.slice(0, 7)}-01`;
   const weekStart = shiftDate(today, -6);
+  const [historyRange, setHistoryRange] = useState(() => ({ start: shiftDate(today, -89), end: today }));
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyView, setHistoryView] = useState<"timeline" | "list" | "calendar">("timeline");
   const weeklyReviewStart = startOfWeek(today);
   const dashboardRange = getDashboardDateRange(today, dashboardPeriod, customRange);
   const baseKey = ["productivity", user?.uid, internship?.id] as const;
@@ -200,7 +376,7 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       const heatmapStart = shiftDate(today, -34);
       const separateActivityRanges = dashboardRange.start < heatmapStart;
       const periodIncludesToday = dashboardRange.start <= today && dashboardRange.end >= today;
-      const [activities, separateHeatmapActivities, logs, tasks, attendanceDays, separateTodayLog, separateTodayAttendanceDays] = await Promise.all([
+      const [activities, separateHeatmapActivities, logs, tasks, attendanceDays, separateTodayLog, separateTodayAttendanceDays, scheduleExceptions] = await Promise.all([
         listActivities(
           firestore,
           user!.uid,
@@ -216,7 +392,15 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
         listTasks(firestore, user!.uid, internship!.id),
         listAttendanceDays(firestore, user!.uid, internship!.id, dashboardRange.start, dashboardRange.end),
         periodIncludesToday ? Promise.resolve(null) : getDailyLog(firestore, user!.uid, internship!.id, today),
-        periodIncludesToday ? Promise.resolve(null) : listAttendanceDays(firestore, user!.uid, internship!.id, today, today)
+        periodIncludesToday ? Promise.resolve(null) : listAttendanceDays(firestore, user!.uid, internship!.id, today, today),
+        listInternshipWorkspaceCalendarRecords<ScheduleException>(
+          firestore,
+          user!.uid,
+          internship!.id,
+          "scheduleExceptions",
+          dashboardRange.start,
+          dashboardRange.end
+        )
       ]);
       return {
         activities,
@@ -227,7 +411,8 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
         todayLog: separateTodayLog ?? logs.find((log) => log.businessDate === today) ?? null,
         todayAttendanceDay: separateTodayAttendanceDays?.[0]
           ?? attendanceDays.find((day) => day.businessDate === today)
-          ?? null
+          ?? null,
+        scheduleExceptions
       };
     }
   });
@@ -256,45 +441,118 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
     enabled: enabled && section === "journal",
     queryFn: async () => {
       const firestore = await getFirestore();
-      const [log, activities, tasks, deletedActivities] = await Promise.all([
+      const weekStartDate = shiftDate(journalDate, -6);
+      const [log, weekActivities, weekLogs, tasks, deletedActivities] = await Promise.all([
         getDailyLog(firestore, user!.uid, internship!.id, journalDate),
-        listActivities(firestore, user!.uid, internship!.id, journalDate, journalDate),
+        listActivities(firestore, user!.uid, internship!.id, weekStartDate, journalDate, 200),
+        listDailyLogs(firestore, user!.uid, internship!.id, weekStartDate, journalDate),
         listTasks(firestore, user!.uid, internship!.id),
         listDeletedActivities(firestore, user!.uid, internship!.id)
       ]);
-      return { log, activities, tasks, deletedActivities };
+      return {
+        log,
+        activities: weekActivities.filter((activity) => activity.workDate === journalDate),
+        weekActivities,
+        weekLogs,
+        tasks,
+        deletedActivities
+      };
     }
   });
-  const tasksQuery = useQuery({
+  const journalLinksQuery = useQuery({
+    queryKey: [...baseKey, "journal-links"],
+    enabled: enabled && section === "journal",
+    queryFn: async () => {
+      const firestore = await getFirestore();
+      const [skills, goals, events] = await Promise.all([
+        listDashboardSkills(firestore, user!.uid, internship!.id),
+        listDashboardGoals(firestore, user!.uid, internship!.id),
+        listDashboardEvents(firestore, user!.uid, internship!.id, shiftDate(today, -365), shiftDate(today, 365))
+      ]);
+      return { skills, goals, events };
+    }
+  });
+  const journalHistoryQuery = useInfiniteQuery({
+    queryKey: [...baseKey, "journal-history", historyRange.start, historyRange.end],
+    enabled: enabled && section === "journal" && isDateOnly(historyRange.start) && isDateOnly(historyRange.end) && historyRange.start <= historyRange.end,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const firestore = await getFirestore();
+      return listDailyLogHistoryPage(firestore, user!.uid, internship!.id, historyRange.start, historyRange.end, pageParam);
+    },
+    placeholderData: keepPreviousData,
+    getNextPageParam: (lastPage: DailyLogHistoryPage) => lastPage.nextCursor
+  });
+  const tasksQuery = useInfiniteQuery({
     queryKey: [...baseKey, "tasks"],
+    enabled: enabled && section === "tasks",
+    initialPageParam: null as QueryDocumentSnapshot | null,
+    queryFn: async ({ pageParam }) => {
+      const firestore = await getFirestore();
+      const [tasks, activities] = await Promise.all([
+        listTaskPage(firestore, user!.uid, internship!.id, pageParam),
+        pageParam
+          ? Promise.resolve(null)
+          : listActivities(firestore, user!.uid, internship!.id, weekStart, today)
+      ]);
+      return { ...tasks, activities };
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor
+  });
+  const taskLinksQuery = useQuery({
+    queryKey: ["productivity-task-links", user?.uid, internship?.id],
     enabled: enabled && section === "tasks",
     queryFn: async () => {
       const firestore = await getFirestore();
-      const [tasks, activities] = await Promise.all([
-        listTasks(firestore, user!.uid, internship!.id),
-        listActivities(firestore, user!.uid, internship!.id, weekStart, today)
+      const [goals, skills] = await Promise.all([
+        listDashboardGoals(firestore, user!.uid, internship!.id),
+        listDashboardSkills(firestore, user!.uid, internship!.id)
       ]);
-      return { tasks, activities };
+      return { goals, skills };
     }
+  });
+  const goalsQuery = useInfiniteQuery({
+    queryKey: [...baseKey, "goals"],
+    enabled: enabled && section === "goals",
+    initialPageParam: null as QueryDocumentSnapshot | null,
+    queryFn: async ({ pageParam }) => {
+      const firestore = await getFirestore();
+      return listDashboardGoalPage(firestore, user!.uid, internship!.id, pageParam);
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor
   });
   const attendanceQuery = useQuery({
     queryKey: [...baseKey, "attendance", monthStart, today],
     enabled: enabled && section === "attendance",
     queryFn: async () => {
       const firestore = await getFirestore();
-      const [days, sessions] = await Promise.all([
+      const [days, sessions, exceptions] = await Promise.all([
         listAttendanceDays(firestore, user!.uid, internship!.id, monthStart, today),
-        listAttendanceSessions(firestore, user!.uid, internship!.id, today)
+        listAttendanceSessions(firestore, user!.uid, internship!.id, today),
+        listInternshipWorkspaceCalendarRecords<ScheduleException>(
+          firestore,
+          user!.uid,
+          internship!.id,
+          "scheduleExceptions",
+          monthStart,
+          today
+        )
       ]);
-      return { days, sessions };
+      return { days, sessions, exceptions };
     }
   });
 
   const activeQuery = section === "dashboard" ? dashboardQuery
     : section === "journal" ? journalQuery
-      : section === "tasks" ? tasksQuery : attendanceQuery;
-  const loadError = profileQuery.error ?? internshipsQuery.error ?? activeQuery.error;
-  const isLoading = profileQuery.isLoading || internshipsQuery.isLoading || (enabled && activeQuery.isLoading);
+      : section === "tasks" ? tasksQuery
+        : section === "goals" ? goalsQuery : attendanceQuery;
+  const loadError = profileQuery.error ?? internshipsQuery.error ?? activeQuery.error
+    ?? (section === "journal" ? journalLinksQuery.error ?? journalHistoryQuery.error : null);
+  const isLoading = profileQuery.isLoading || internshipsQuery.isLoading || (enabled && activeQuery.isLoading)
+    || (section === "journal" && (
+      journalLinksQuery.isLoading
+      || (journalHistoryQuery.isLoading && journalHistoryQuery.fetchStatus !== "idle")
+    ));
 
   async function startInternship(internshipToStart: Internship) {
     if (!user) return;
@@ -318,33 +576,49 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
     await queryClient.invalidateQueries({ queryKey: [...baseKey] });
   }
 
-  async function saveJournal(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!user || !internship || !profile) return;
+  async function invalidateGoals() {
+    if (!user || !internship) return;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: [...baseKey] }),
+      queryClient.invalidateQueries({ queryKey: ["productivity-task-links", user.uid, internship.id] }),
+      queryClient.invalidateQueries({ queryKey: ["calendar", user.uid, internship.id] })
+    ]);
+  }
+
+  async function saveJournalEntry(input: DailyLog): Promise<number> {
+    if (!user || !internship) throw new Error("Your session is no longer available.");
     setSaving(true);
     setActionError("");
-    const formData = new FormData(event.currentTarget);
     try {
       const firestore = await getFirestore();
-      await saveDailyLog(firestore, user.uid, internship.id, {
-        businessDate: journalDate,
-        timezone,
-        priorities: String(formData.get("priorities") ?? ""),
-        accomplishments: String(formData.get("accomplishments") ?? ""),
-        learning: String(formData.get("learning") ?? ""),
-        challenges: String(formData.get("challenges") ?? ""),
-        solutions: String(formData.get("solutions") ?? ""),
-        reflection: String(formData.get("reflection") ?? ""),
-        tomorrowFocus: String(formData.get("tomorrowFocus") ?? ""),
-        status: String(formData.get("status")) === "published" ? "published" : "draft",
-        revision: journalQuery.data?.log?.revision ?? 0
-      });
+      const revision = await saveDailyLog(firestore, user.uid, internship.id, input);
+      queryClient.setQueryData(
+        [...baseKey, "journal", input.businessDate],
+        (current: typeof journalQuery.data) => current
+          ? { ...current, log: { ...input, revision } }
+          : current
+      );
       await invalidateProductivity();
+      return revision;
     } catch (reason) {
-      setActionError(readableError(reason, "The journal entry could not be saved."));
+      const message = readableError(reason, "The journal entry could not be saved.");
+      setActionError(message);
+      throw new Error(message, { cause: reason });
     } finally {
       setSaving(false);
     }
+  }
+
+  async function deleteJournalEntry(revision: number): Promise<void> {
+    if (!user || !internship) throw new Error("Your session is no longer available.");
+    await deleteDailyLog(await getFirestore(), user.uid, internship.id, journalDate, revision);
+    await invalidateProductivity();
+  }
+
+  async function restoreJournalEntry(businessDate: string): Promise<void> {
+    if (!user || !internship) throw new Error("Your session is no longer available.");
+    await restoreDailyLog(await getFirestore(), user.uid, internship.id, businessDate);
+    await invalidateProductivity();
   }
 
   async function addActivity(event: FormEvent<HTMLFormElement>): Promise<boolean> {
@@ -356,17 +630,18 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
     const formData = new FormData(form);
     try {
       const activityDate = String(formData.get("activityDate") ?? journalDate);
+      const activityTimezone = String(formData.get("activityTimezone") ?? timezone);
       const startTime = String(formData.get("startTime") ?? "");
       const endTime = String(formData.get("endTime") ?? "");
-      const startAt = localDateTimeToInstant(activityDate, startTime, timezone);
+      const startAt = localDateTimeToInstant(activityDate, startTime, activityTimezone);
       const endDate = formData.get("overnight") === "on" ? shiftDate(activityDate, 1) : activityDate;
-      const endAt = localDateTimeToInstant(endDate, endTime, timezone);
+      const endAt = localDateTimeToInstant(endDate, endTime, activityTimezone);
       const category = String(formData.get("category") ?? "");
       if (!isActivityCategory(category)) throw new Error("Choose a valid activity category.");
       const taskId = String(formData.get("taskId") ?? "");
-      await createActivity(await getFirestore(), user.uid, internship.id, {
+      const input: ActivityInput = {
         workDate: activityDate,
-        timezone,
+        timezone: activityTimezone,
         title: String(formData.get("title") ?? ""),
         category,
         description: String(formData.get("description") ?? ""),
@@ -374,7 +649,17 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
         endAt,
         taskId: taskId || null,
         unplanned: formData.get("unplanned") === "on"
-      });
+      };
+      const activityId = String(formData.get("activityId") ?? "");
+      if (activityId) {
+        const expectedRevision = Number(formData.get("expectedRevision"));
+        if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
+          throw new Error("Refresh this activity before saving your edits.");
+        }
+        await updateActivityRecord(await getFirestore(), user.uid, internship.id, activityId, input, expectedRevision);
+      } else {
+        await createActivity(await getFirestore(), user.uid, internship.id, input);
+      }
       await invalidateProductivity();
       form.reset();
       return true;
@@ -423,11 +708,33 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
     }
   }
 
-  async function changeTaskStatus(taskId: string, status: TaskStatus) {
-    if (!user || !internship) return;
+  async function saveTaskDetails(taskId: string | null, input: TaskInput): Promise<boolean> {
+    if (!user || !internship) return false;
+    setSaving(true);
     setActionError("");
     try {
-      await updateTaskStatus(await getFirestore(), user.uid, internship.id, taskId, status);
+      const firestore = await getFirestore();
+      if (taskId) await updateTask(firestore, user.uid, internship.id, taskId, input);
+      else await createTask(firestore, user.uid, internship.id, input);
+      await invalidateProductivity();
+      return true;
+    } catch (reason) {
+      if (taskId) {
+        enqueueOfflineMutation("taskUpdate", { taskId, input }, { userId: user.uid, internshipId: internship.id });
+      }
+      setActionError(readableError(reason, "The task could not be saved."));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changeTaskStatus(taskId: string, status: TaskStatus) {
+    if (!user || !internship) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      await updateTaskStatus(await getFirestore(), user.uid, internship.id, taskId, status, status === "done" ? today : undefined);
       if (status === "done" && dashboardContextQuery.data?.focus.taskIds.includes(taskId)) {
         const currentFocus = dashboardContextQuery.data.focus;
         await saveDailyFocus(await getFirestore(), user.uid, internship.id, {
@@ -437,18 +744,124 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       }
       await invalidateProductivity();
     } catch (reason) {
+      enqueueOfflineMutation("taskStatus", { taskId, status }, { userId: user.uid, internshipId: internship.id });
       setActionError(readableError(reason, "The task status could not be changed."));
+    } finally {
+      setSaving(false);
     }
   }
 
   async function changeTaskPriority(taskId: string, priority: TaskPriority) {
     if (!user || !internship) return;
+    setSaving(true);
     setActionError("");
     try {
       await updateTaskPriority(await getFirestore(), user.uid, internship.id, taskId, priority);
       await invalidateProductivity();
     } catch (reason) {
       setActionError(readableError(reason, "The task priority could not be changed."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleTaskSubtask(taskId: string, subtaskId: string, completed: boolean): Promise<boolean> {
+    const task = tasksQuery.data?.pages.flatMap((page) => page.items).find((item) => item.id === taskId);
+    if (!task) return false;
+    return saveTaskDetails(taskId, {
+      title: task.title,
+      description: task.description,
+      category: task.category,
+      priority: task.priority,
+      startDate: task.startDate,
+      dueDate: task.dueDate,
+      source: task.source,
+      assigner: task.assigner,
+      instructions: task.instructions,
+      expectedOutcome: task.expectedOutcome,
+      estimatedMinutes: task.estimatedMinutes,
+      tags: task.tags,
+      subtasks: task.subtasks.map((subtask) => subtask.id === subtaskId ? { ...subtask, completed } : subtask),
+      blockerIds: task.blockerIds,
+      evidenceLinks: task.evidenceLinks,
+      notes: task.notes,
+      goalIds: task.goalIds,
+      skillIds: task.skillIds
+    });
+  }
+
+  async function changeTaskArchive(taskId: string, archived: boolean) {
+    if (!user || !internship) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      await setTaskArchived(await getFirestore(), user.uid, internship.id, taskId, archived);
+      await invalidateProductivity();
+    } catch (reason) {
+      setActionError(readableError(reason, "The task archive state could not be changed."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeTask(taskId: string): Promise<boolean> {
+    if (!user || !internship) return false;
+    setSaving(true);
+    setActionError("");
+    try {
+      await removeTaskRecord(await getFirestore(), user.uid, internship.id, taskId);
+      setTaskUndoIds([taskId]);
+      await invalidateProductivity();
+      return true;
+    } catch (reason) {
+      setActionError(readableError(reason, "The task could not be deleted."));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function restoreDeletedTasks() {
+    if (!user || !internship || taskUndoIds.length === 0) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      for (const taskId of taskUndoIds) {
+        await restoreTask(await getFirestore(), user.uid, internship.id, taskId);
+      }
+      setTaskUndoIds([]);
+      await invalidateProductivity();
+    } catch (reason) {
+      setActionError(readableError(reason, "The deleted task could not be restored."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function bulkTaskAction(
+    taskIds: string[],
+    action: (taskId: string) => Promise<void>,
+    fallback: string,
+    undoAfterDelete = false
+  ) {
+    if (!user || !internship || taskIds.length === 0) return;
+    setSaving(true);
+    setActionError("");
+    let completed = 0;
+    try {
+      for (const taskId of taskIds) {
+        await action(taskId);
+        completed += 1;
+        if (undoAfterDelete) setTaskUndoIds((current) => [...new Set([...current, taskId])]);
+      }
+      await invalidateProductivity();
+    } catch (reason) {
+      setActionError(completed
+        ? `${completed} task${completed === 1 ? "" : "s"} were updated before an error: ${readableError(reason, fallback)}`
+        : readableError(reason, fallback));
+      await invalidateProductivity();
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -519,6 +932,68 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
     }
   }
 
+  async function saveGoal(goal: GoalInput): Promise<boolean> {
+    if (!user || !internship) return false;
+    setSaving(true);
+    setActionError("");
+    try {
+      const firestore = await getFirestore();
+      if ("id" in goal) {
+        await updateDashboardGoal(firestore, user.uid, internship.id, goal);
+      } else {
+        await createDashboardGoal(firestore, user.uid, internship.id, goal);
+      }
+      await invalidateGoals();
+      return true;
+    } catch (reason) {
+      setActionError(readableError(reason, "The goal could not be saved."));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function linkTaskToGoal(taskId: string, goalId: string, linked: boolean): Promise<boolean> {
+    if (!user || !internship) return false;
+    setSaving(true);
+    setActionError("");
+    try {
+      const firestore = await getFirestore();
+      const task = await getTaskById(firestore, user.uid, internship.id, taskId);
+      if (!task) throw new Error("The selected task no longer exists.");
+      const goalIds = linked
+        ? [...new Set([...task.goalIds, goalId])]
+        : task.goalIds.filter((id) => id !== goalId);
+      await updateTask(firestore, user.uid, internship.id, taskId, {
+        title: task.title,
+        description: task.description,
+        category: task.category,
+        priority: task.priority,
+        startDate: task.startDate,
+        dueDate: task.dueDate,
+        source: task.source,
+        assigner: task.assigner,
+        instructions: task.instructions,
+        expectedOutcome: task.expectedOutcome,
+        estimatedMinutes: task.estimatedMinutes,
+        tags: task.tags,
+        subtasks: task.subtasks,
+        blockerIds: task.blockerIds,
+        evidenceLinks: task.evidenceLinks,
+        notes: task.notes,
+        goalIds,
+        skillIds: task.skillIds
+      });
+      await invalidateProductivity();
+      return true;
+    } catch (reason) {
+      setActionError(readableError(reason, "The task could not be linked to this goal."));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function addDashboardGoal(event: FormEvent<HTMLFormElement>): Promise<boolean> {
     event.preventDefault();
     if (!user || !internship) return false;
@@ -531,15 +1006,36 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       await createDashboardGoal(await getFirestore(), user.uid, internship.id, {
         title: String(formData.get("title") ?? ""),
         description: String(formData.get("description") ?? ""),
+        category: "Career development",
+        priority: "medium",
+        startDate: today,
         targetDate: String(formData.get("targetDate") ?? "") || null,
-        status: "active",
+        completedAt: null,
+        status: "in_progress",
+        successCriteria: [],
+        expectedOutcome: "",
+        skillIds: [],
+        internshipObjectiveIds: [],
+        projectId: null,
+        notes: "",
+        resources: [],
         milestones: milestoneTitle ? [{
+          id: "",
           title: milestoneTitle,
+          description: "",
           targetDate: milestoneDate || null,
-          completed: false
+          status: "not_started",
+          completed: false,
+          completedAt: null,
+          taskIds: [],
+          skillIds: [],
+          evidenceIds: [],
+          notes: "",
+          order: 0,
+          revision: 1
         }] : []
       });
-      await queryClient.invalidateQueries({ queryKey: [...baseKey, "dashboard-context"] });
+      await invalidateGoals();
       return true;
     } catch (reason) {
       setActionError(readableError(reason, "The goal could not be saved."));
@@ -598,26 +1094,6 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
     }
   }
 
-  async function updateDashboardSkillLevel(skillId: string, currentLevel: number) {
-    if (!user || !internship) return;
-    const skill = dashboardContextQuery.data?.skills.find((item) => item.id === skillId);
-    if (!skill || !Number.isInteger(currentLevel)) return;
-    setSaving(true);
-    setActionError("");
-    try {
-      await updateDashboardSkill(await getFirestore(), user.uid, internship.id, {
-        ...skill,
-        currentLevel,
-        lastAssessedDate: today
-      });
-      await queryClient.invalidateQueries({ queryKey: [...baseKey, "dashboard-context"] });
-    } catch (reason) {
-      setActionError(readableError(reason, "The skill assessment could not be updated."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function toggleDashboardMilestone(goalId: string, milestoneIndex: number) {
     if (!user || !internship) return;
     const goal = dashboardContextQuery.data?.goals.find((item) => item.id === goalId);
@@ -629,10 +1105,15 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       await updateDashboardGoal(await getFirestore(), user.uid, internship.id, {
         ...goal,
         milestones: goal.milestones.map((item, index) => index === milestoneIndex
-          ? { ...item, completed: !item.completed }
+          ? {
+            ...item,
+            completed: !item.completed,
+            status: item.completed ? "in_progress" : "completed",
+            completedAt: item.completed ? null : today
+          }
           : item)
       });
-      await queryClient.invalidateQueries({ queryKey: [...baseKey, "dashboard-context"] });
+      await invalidateGoals();
     } catch (reason) {
       setActionError(readableError(reason, "The milestone could not be updated."));
     } finally {
@@ -678,6 +1159,18 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
 
   async function toggleAttendance() {
     if (!user || !internship) return;
+    const scheduledDayType = resolveScheduledDayType(
+      today,
+      { scheduledWeekdays: internship.scheduledWeekdays },
+      scheduleSnapshotsQuery.data ?? [],
+      attendanceQuery.data?.exceptions ?? []
+    );
+    const savedDay = attendanceQuery.data?.days.find((day) => day.businessDate === today);
+    const effectiveDayType = savedDay?.dayType ?? scheduledDayType;
+    if (!savedDay && effectiveDayType !== "work") {
+      setActionError("This is a non-working day according to your schedule. Save a day record instead of checking in.");
+      return;
+    }
     setSaving(true);
     setActionError("");
     try {
@@ -690,6 +1183,7 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       }
       await invalidateProductivity();
     } catch (reason) {
+      enqueueOfflineMutation("attendanceToggle", { businessDate: today, timezone }, { userId: user.uid, internshipId: internship.id });
       setActionError(readableError(reason, "The attendance record could not be updated."));
     } finally {
       setSaving(false);
@@ -709,6 +1203,11 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       }
       await invalidateProductivity();
     } catch (reason) {
+      enqueueOfflineMutation(
+        "attendanceBreak",
+        { businessDate: today, timezone, sessionId, activeBreakId },
+        { userId: user.uid, internshipId: internship.id }
+      );
       setActionError(readableError(reason, "The break record could not be updated."));
     } finally {
       setSaving(false);
@@ -731,14 +1230,75 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
       await recordAttendanceDay(await getFirestore(), user.uid, internship.id, {
         businessDate: today,
         timezone,
+        expectedRevision: attendanceQuery.data?.days.find((day) => day.businessDate === today)?.revision ?? 0,
         dayType,
         leaveType: String(formData.get("leaveType") ?? ""),
         note: String(formData.get("note") ?? ""),
-        reason: String(formData.get("reason") ?? "")
+        reason: String(formData.get("reason") ?? ""),
+        overtimeStatus: String(formData.get("overtimeStatus") ?? "none") as AttendanceDay["overtimeStatus"],
+        overtimeMinutes: Number(formData.get("overtimeMinutes") || 0),
+        leaveStatus: String(formData.get("leaveStatus") ?? "none") as AttendanceDay["leaveStatus"],
+        compensationStatus: String(formData.get("compensationStatus") ?? "none") as AttendanceDay["compensationStatus"]
       });
       await invalidateProductivity();
     } catch (reason) {
       setActionError(readableError(reason, "The attendance day could not be saved."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addManualAttendance(
+    checkInTime: string,
+    checkOutTime: string,
+    reason: string
+  ) {
+    if (!user || !internship) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      await createManualAttendanceSession(
+        await getFirestore(),
+        user.uid,
+        internship.id,
+        today,
+        timezone,
+        checkInTime,
+        checkOutTime,
+        reason
+      );
+      await invalidateProductivity();
+    } catch (reasonError) {
+      setActionError(readableError(reasonError, "The missing attendance session could not be added."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function correctAttendance(
+    sessionId: string,
+    checkInTime: string,
+    checkOutTime: string,
+    reason: string
+  ) {
+    if (!user || !internship) return;
+    setSaving(true);
+    setActionError("");
+    try {
+      await correctAttendanceSession(
+        await getFirestore(),
+        user.uid,
+        internship.id,
+        today,
+        sessionId,
+        timezone,
+        checkInTime,
+        checkOutTime,
+        reason
+      );
+      await invalidateProductivity();
+    } catch (reasonError) {
+      setActionError(readableError(reasonError, "The attendance correction could not be saved."));
     } finally {
       setSaving(false);
     }
@@ -750,61 +1310,55 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
         Skip to content
       </a>
       <div className="flex min-h-screen">
-        <aside className={`app-sidebar sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
-          <div className={`flex min-h-16 items-center border-b border-slate-200 px-3 ${sidebarCollapsed ? "flex-col justify-center gap-1 py-2" : "justify-between"}`}>
+        <aside className={`app-sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
+          <div className={`flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "justify-between gap-1 px-1" : "justify-between px-3"}`}>
             <Link to="/dashboard" className="flex min-w-0 items-center gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600" aria-label="InternshipOS home" title={sidebarCollapsed ? "InternshipOS" : undefined}>
               <img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" aria-hidden="true" />
               {!sidebarCollapsed && <span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span>}
             </Link>
             <button
-              className="grid size-9 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              className={`grid shrink-0 place-items-center text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${sidebarCollapsed ? "sidebar-collapse-toggle relative size-7 rounded-md border border-slate-200 bg-white shadow-sm hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700" : "size-9 rounded-lg"}`}
               type="button"
               aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-expanded={!sidebarCollapsed}
               aria-controls="productivity-sidebar"
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
             >
-              {sidebarCollapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+              {sidebarCollapsed ? <ChevronRight size={15} strokeWidth={2} aria-hidden="true" /> : <ChevronLeft size={15} strokeWidth={2} aria-hidden="true" />}
             </button>
           </div>
           {!sidebarCollapsed && <p className="px-5 pt-5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Workspace</p>}
-          <nav id="productivity-sidebar" className="grid gap-1 p-3" aria-label="Primary navigation">
-            <Link
-              to="/internships"
-              aria-label="My Internship"
-              title={sidebarCollapsed ? "My Internship" : undefined}
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-            >
-              <BriefcaseBusiness size={17} aria-hidden="true" />{!sidebarCollapsed && <span>My Internship</span>}
-            </Link>
-            {navigation.map(({ id, label, Icon }) => (
-              <Link
-                key={id}
-                to={`/${id}`}
-                title={sidebarCollapsed ? label : undefined}
-                className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm ${section === id ? "bg-blue-50 font-semibold text-blue-800" : "font-medium text-slate-600 hover:bg-slate-50"} ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-                aria-label={label}
-                aria-current={section === id ? "page" : undefined}
-              >
-                <Icon size={17} aria-hidden="true" /> {!sidebarCollapsed && <span>{label}</span>}
-              </Link>
-            ))}
-            <Link
-              to="/notifications"
-              aria-label="Notifications"
-              title={sidebarCollapsed ? "Notifications" : undefined}
-              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 ${sidebarCollapsed ? "justify-center px-0" : ""}`}
-            >
-              <Bell size={17} aria-hidden="true" /> {!sidebarCollapsed && <span>Notifications</span>}
-            </Link>
+          <nav id="productivity-sidebar" className="app-sidebar__navigation grid gap-1 p-3" aria-label="Primary navigation">
+            {appNavigation.map(({ to, label, Icon }) => {
+              const isCurrent = isAppNavigationActive(pathname, to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  title={sidebarCollapsed ? label : undefined}
+                  className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm ${isCurrent ? "bg-blue-50 font-semibold text-blue-800" : "font-medium text-slate-600 hover:bg-slate-50"} ${sidebarCollapsed ? "justify-center px-0" : ""}`}
+                  aria-label={label}
+                  aria-current={isCurrent ? "page" : undefined}
+                >
+                  <Icon size={17} aria-hidden="true" />{!sidebarCollapsed && <span>{label}</span>}
+                </Link>
+              );
+            })}
           </nav>
-          <div className={`mt-auto border-t border-slate-200 p-4 ${sidebarCollapsed ? "sr-only" : ""}`}>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-              {internship ? "Active internship" : contextInternship ? "Upcoming internship" : "Internship context"}
+          <div className={`sidebar-internship-context mt-auto border-t border-slate-200 p-4 ${sidebarCollapsed ? "sr-only" : ""}`}>
+            <p className="sidebar-internship-context__eyebrow">
+              {contextInternship?.status === "active" ? "Active internship"
+                : contextInternship?.status === "notStarted" ? "Upcoming internship"
+                  : contextInternship ? "Previous internship" : "Internship context"}
             </p>
-            <p className="mt-1 truncate text-sm font-medium text-slate-700">
-              {contextInternship ? `${contextInternship.position} · ${contextInternship.company}` : "No internship added yet"}
-            </p>
+            {contextInternship ? (
+              <>
+                <p className="sidebar-internship-context__position">{contextInternship.position}</p>
+                <p className="sidebar-internship-context__company">{contextInternship.company}</p>
+              </>
+            ) : (
+              <p className="sidebar-internship-context__empty">No internship added yet</p>
+            )}
           </div>
         </aside>
 
@@ -821,34 +1375,53 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {section === "dashboard" && (
-                  <button className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-accent-action px-3 text-xs font-semibold text-accent-contrast hover:bg-accent-action-hover" type="button" onClick={() => setQuickEntryOpen(true)}>
-                    <Plus size={14} aria-hidden="true" /><span className="hidden sm:inline">New entry</span>
-                  </button>
-                )}
                 {user && <NotificationBell userId={user.uid} />}
                 <ThemeControl />
                 {user && (
-                  <details className="profile-menu">
-                    <summary aria-label="Open profile menu">
+                  <div className="profile-menu" ref={profileMenuRef}>
+                    <button
+                      ref={profileMenuTriggerRef}
+                      className="profile-menu__trigger"
+                      type="button"
+                      aria-label={profileMenuOpen ? "Close profile menu" : "Open profile menu"}
+                      aria-expanded={profileMenuOpen}
+                      aria-controls={profileMenuOpen ? "productivity-profile-menu" : undefined}
+                      onClick={() => setProfileMenuOpen((open) => !open)}
+                    >
                       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-50 text-sm font-semibold text-blue-800" aria-hidden="true">
                         {(profile?.displayName || user.email || "U").slice(0, 1).toUpperCase()}
                       </span>
-                      <span className="hidden max-w-36 truncate text-sm font-medium text-slate-700 sm:inline">{profile?.displayName || user.email}</span>
-                    </summary>
-                    <div className="profile-menu-content">
-                      <p>{profile?.displayName || user.email}</p>
-                      <Link to="/internships">Profile & internship</Link>
-                      <Link to="/settings/notifications">Notification settings</Link>
-                      <button type="button" onClick={() => void handleSignOut()}><LogOut size={14} aria-hidden="true" /> Sign out</button>
-                    </div>
-                  </details>
+                    </button>
+                    {profileMenuOpen && (
+                      <div id="productivity-profile-menu" className="profile-menu-content" aria-label="Account options">
+                        <div className="profile-menu-content__identity">
+                          <span>{profile?.displayName || "Your account"}</span>
+                          <p>{user.email}</p>
+                        </div>
+                        <Link to="/internships" onClick={() => setProfileMenuOpen(false)}>Profile &amp; internship</Link>
+                        <Link to="/settings/notifications" onClick={() => setProfileMenuOpen(false)}>Notification settings</Link>
+                        <button
+                          className="profile-menu-content__sign-out"
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            void handleSignOut();
+                          }}
+                        >
+                          <LogOut size={14} aria-hidden="true" /> Sign out
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
           </header>
 
-          <main id="main-content" className="app-main mx-auto w-full max-w-7xl flex-1 px-5 py-8 pb-24 sm:px-8 sm:py-12 lg:px-8 lg:pb-8">
+          <main
+            id="main-content"
+            className={`app-main mx-auto w-full max-w-7xl flex-1 px-5 py-8 ${section === "dashboard" && dashboardQuery.data?.todayLog ? "pb-40" : "pb-32"} sm:px-8 sm:py-12 lg:px-8 lg:pb-8`}
+          >
             {isLoading ? (
               <div className="grid gap-4" role="status" aria-label="Loading productivity workspace">
                 <div className="loading-skeleton h-8 w-64 rounded" />
@@ -856,7 +1429,16 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                 <div className="loading-skeleton h-52 rounded-xl" />
               </div>
             ) : loadError ? (
-              <ErrorPanel message={readableError(loadError, "Your productivity data could not be loaded.")} onRetry={() => void activeQuery.refetch()} />
+              <ErrorPanel
+                message={readableError(loadError, "Your productivity data could not be loaded.")}
+                onRetry={() => {
+                  if (section === "journal") {
+                    void Promise.all([journalQuery.refetch(), journalLinksQuery.refetch(), journalHistoryQuery.refetch()]);
+                  } else {
+                    void activeQuery.refetch();
+                  }
+                }}
+              />
             ) : !internship ? (
               <EmptyInternship
                 section={section}
@@ -871,7 +1453,8 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
             ) : (
               <>
                 {section !== "dashboard" && <PageHeading section={section} today={section === "journal" ? journalDate : today} company={internship.company} />}
-                {actionError && <p className="mt-5 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">{actionError}</p>}
+                {offlineMutationCount > 0 && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">{offlineMutationCount} offline change{offlineMutationCount === 1 ? "" : "s"} queued. Keep this device connected while changes synchronize.</p>}
+                {actionError && section !== "tasks" && section !== "goals" && <p className="mt-5 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">{actionError}</p>}
                 {section === "dashboard" && dashboardQuery.data && (
                   <DashboardContent
                     activities={dashboardQuery.data.activities}
@@ -900,6 +1483,8 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                       setCustomRange({ ...range, end });
                     }}
                     internship={internship}
+                    scheduleSnapshots={scheduleSnapshotsQuery.data ?? []}
+                    scheduleExceptions={dashboardQuery.data.scheduleExceptions}
                     timezone={timezone}
                     profileName={profile?.displayName || user?.email || "Intern"}
                     quickEntryOpen={quickEntryOpen}
@@ -927,36 +1512,129 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                     onGoalCreate={(event) => addDashboardGoal(event)}
                     onSkillCreate={(event) => addDashboardSkill(event)}
                     onGoalMilestoneToggle={(goalId, index) => void toggleDashboardMilestone(goalId, index)}
-                    onSkillLevelChange={(skillId, level) => void updateDashboardSkillLevel(skillId, level)}
                     onEventCreate={(event) => createDashboardEventForm(event)}
                     onFeedbackCreate={(event) => createFeedbackForm(event)}
                   />
                 )}
                 {section === "journal" && journalQuery.data && (
                   <JournalContent
+                    key={`${user!.uid}:${internship.id}:${journalDate}`}
+                    userId={user!.uid}
+                    internshipId={internship.id}
                     today={journalDate}
+                    recoveryKey={`internshipos.journal.${user!.uid}.${internship.id}.${journalDate}`}
                     timezone={timezone}
                     log={journalQuery.data.log}
                     activities={journalQuery.data.activities}
+                    weekActivities={journalQuery.data.weekActivities}
+                    weekLogs={journalQuery.data.weekLogs}
                     deletedActivities={journalQuery.data.deletedActivities}
                     tasks={journalQuery.data.tasks}
+                    skills={journalLinksQuery.data?.skills ?? []}
+                    goals={journalLinksQuery.data?.goals ?? []}
+                    events={journalLinksQuery.data?.events ?? []}
                     saving={saving}
-                    onSaveLog={(event) => void saveJournal(event)}
-                    onAddActivity={(event) => void addActivity(event)}
+                    onSaveLog={saveJournalEntry}
+                    onDeleteLog={deleteJournalEntry}
+                    onRestoreLog={restoreJournalEntry}
+                    onDateChange={(date) => {
+                      const next = new URLSearchParams(searchParams);
+                      next.set("date", date);
+                      setSearchParams(next);
+                    }}
+                    history={journalHistoryQuery.data?.pages.flatMap((page) => page.items) ?? []}
+                    historySearch={historySearch}
+                    onHistorySearchChange={setHistorySearch}
+                    historyRange={historyRange}
+                    onHistoryRangeChange={setHistoryRange}
+                    historyView={historyView}
+                    onHistoryViewChange={setHistoryView}
+                    historyLoading={journalHistoryQuery.isFetching}
+                    historyHasNextPage={journalHistoryQuery.hasNextPage}
+                    onHistoryNextPage={() => void journalHistoryQuery.fetchNextPage()}
+                    onSaveActivity={(event) => addActivity(event)}
                     onDeleteActivity={(id) => void deleteActivity(id)}
                     onRestoreActivity={(id) => void restoreDeletedActivity(id)}
                   />
                 )}
+                {section === "goals" && goalsQuery.data && (
+                  <GoalsWorkspace
+                    userId={user?.uid ?? ""}
+                    internshipId={internship?.id ?? ""}
+                    goals={goalsQuery.data.pages.flatMap((page) => page.items)}
+                    today={today}
+                    saving={saving}
+                    error={actionError}
+                    hasNextPage={goalsQuery.hasNextPage}
+                    loadingMore={goalsQuery.isFetchingNextPage}
+                    onSave={saveGoal}
+                    onLoadMore={() => void goalsQuery.fetchNextPage()}
+                    onLinkTask={linkTaskToGoal}
+                  />
+                )}
                 {section === "tasks" && tasksQuery.data && (
-                  <TasksContent
-                    tasks={tasksQuery.data.tasks}
-                    activities={tasksQuery.data.activities}
+                  <TasksWorkspace
+                    userId={user?.uid ?? ""}
+                    internshipId={internship?.id ?? ""}
+                    tasks={tasksQuery.data.pages.flatMap((page) => page.items)}
+                    activities={tasksQuery.data.pages[0]?.activities ?? []}
                     today={today}
                     timezone={timezone}
+                    goals={taskLinksQuery.data?.goals ?? []}
+                    skills={taskLinksQuery.data?.skills ?? []}
+                    linkError={taskLinksQuery.error ? readableError(taskLinksQuery.error, "Related goals and skills could not be loaded.") : ""}
+                    onRetryLinks={() => void taskLinksQuery.refetch()}
                     completedOn={parseDateParam(searchParams.get("completedOn"), "")}
                     saving={saving}
-                    onCreate={(event) => void addTask(event)}
+                    hasNextPage={tasksQuery.hasNextPage}
+                    loadingMore={tasksQuery.isFetchingNextPage}
+                    error={actionError}
+                    onLoadMore={() => void tasksQuery.fetchNextPage()}
+                    onSave={saveTaskDetails}
                     onStatusChange={(id, status) => void changeTaskStatus(id, status)}
+                    onPriorityChange={(id, priority) => void changeTaskPriority(id, priority)}
+                    onToggleSubtask={(id, subtaskId, completed) => toggleTaskSubtask(id, subtaskId, completed)}
+                    onArchive={(id, archived) => void changeTaskArchive(id, archived)}
+                    onDelete={(id) => removeTask(id)}
+                    onBulkStatusChange={(ids, status) => void bulkTaskAction(
+                      ids,
+                      async (id) => updateTaskStatus(await getFirestore(), user!.uid, internship!.id, id, status),
+                      "The selected tasks could not be completed."
+                    )}
+                    onBulkArchive={(ids, archived) => void bulkTaskAction(
+                      ids,
+                      async (id) => setTaskArchived(await getFirestore(), user!.uid, internship!.id, id, archived),
+                      "The selected tasks could not be archived."
+                    )}
+                    onBulkDelete={(ids) => void bulkTaskAction(
+                      ids,
+                      async (id) => removeTaskRecord(await getFirestore(), user!.uid, internship!.id, id),
+                      "The selected tasks could not be deleted.",
+                      true
+                    )}
+                    undoCount={taskUndoIds.length}
+                    onUndoDelete={() => void restoreDeletedTasks()}
+                    onDismissUndo={() => setTaskUndoIds([])}
+                    onCompletedOnClear={() => {
+                      const next = new URLSearchParams(searchParams);
+                      next.delete("completedOn");
+                      setSearchParams(next);
+                    }}
+                  />
+                )}
+                {section === "calendar" && user && (
+                  <CalendarWorkspace
+                    userId={user.uid}
+                    internship={internship}
+                    today={today}
+                    timezone={timezone}
+                  />
+                )}
+                {section === "skills" && user && (
+                  <SkillsLearningWorkspace
+                    userId={user.uid}
+                    internship={internship}
+                    today={today}
                   />
                 )}
                 {section === "attendance" && attendanceQuery.data && (
@@ -965,28 +1643,44 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                     timezone={timezone}
                     days={attendanceQuery.data.days}
                     sessions={attendanceQuery.data.sessions}
+                    scheduledWeekdays={internship.scheduledWeekdays}
+                    scheduleSnapshots={scheduleSnapshotsQuery.data ?? []}
+                    exceptions={attendanceQuery.data.exceptions}
                     saving={saving}
                     onToggle={() => void toggleAttendance()}
                     onToggleBreak={(sessionId, activeBreakId) => void toggleAttendanceBreak(sessionId, activeBreakId)}
                     onSaveDay={(event) => void saveAttendanceDay(event)}
+                    onCorrectSession={(sessionId, checkInTime, checkOutTime, reason) => void correctAttendance(sessionId, checkInTime, checkOutTime, reason)}
+                    onAddManualSession={(checkInTime, checkOutTime, reason) => void addManualAttendance(checkInTime, checkOutTime, reason)}
                   />
                 )}
               </>
             )}
           </main>
+          {showBackToTop && (
+            <button
+              type="button"
+              className="workspace-back-to-top"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              aria-label="Back to top"
+              title="Back to top"
+            >
+              <ArrowUp size={18} aria-hidden="true" />
+            </button>
+          )}
           <footer className="app-footer mx-auto w-full max-w-7xl border-t border-slate-200/80 px-5 py-5 text-[11px] text-slate-500 sm:px-8 lg:px-8">Private records · Activity time, task time, and attendance are separate measures</footer>
         </div>
       </div>
       <MobileBottomNavigation />
-      {section === "dashboard" && (
-        <button
-          className="app-mobile-quick-add fixed bottom-20 right-4 z-40 grid size-12 place-items-center rounded-full bg-accent-action text-accent-contrast shadow-lg lg:hidden"
-          type="button"
-          aria-label="Create a new activity entry"
-          onClick={() => setQuickEntryOpen(true)}
+      {section === "journal" && !isLoading && !loadError && internship && journalQuery.data && (
+        <a
+          className="app-mobile-entry-fab bg-accent-action text-accent-contrast hover:bg-accent-action-hover"
+          href="#activity-title"
+          aria-label="Log activity"
+          title="Log activity"
         >
-          <Plus size={21} aria-hidden="true" />
-        </button>
+          <Plus size={22} aria-hidden="true" />
+        </a>
       )}
     </div>
   );
@@ -1029,32 +1723,52 @@ function PageHeading({ section, today, company }: { section: Section; today: str
     },
     journal: {
       eyebrow: "DAILY JOURNAL",
-      title: "Make the work visible.",
-      description: `Your private work log for ${formatDate(today)}. Avoid entering confidential company or customer information.`
+      title: "Your day, in your words.",
+      description: "Notice the progress you made, the things you learned, and what you want to carry into tomorrow."
     },
     tasks: {
       eyebrow: "TASKS",
-      title: "Keep the next step clear.",
-      description: "Track ownership, priority, and status. Actual task time is derived only from linked activities."
+      title: "Your work, made visible.",
+      description: "Plan the next step, keep priorities in view, and connect your work to what you’re learning."
     },
     attendance: {
       eyebrow: "ATTENDANCE",
       title: "Record your work sessions.",
       description: "Personal records only—not employer-verified timesheets. Attendance is separate from activity time."
+    },
+    skills: {
+      eyebrow: "SKILLS & LEARNING",
+      title: "Make your growth visible.",
+      description: "Track what you are learning, assess your progress honestly, and connect it to real work and evidence."
+    },
+    goals: {
+      eyebrow: "GOALS & MILESTONES",
+      title: "Make meaningful progress.",
+      description: "Define outcomes for your internship, set clear milestones, and track each step as you go."
+    },
+    calendar: {
+      eyebrow: "CALENDAR & SCHEDULE",
+      title: "Your internship, in view.",
+      description: "See deadlines, workdays, milestones, and personal events together—without duplicating your records."
     }
   };
   const item = content[section];
   return (
-    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-      <div>
-        <p className="text-[11px] font-bold tracking-[0.16em] text-blue-800">{item.eyebrow}</p>
-        <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-navy sm:text-4xl">{item.title}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{item.description}</p>
-      </div>
-      <span className="inline-flex min-h-9 items-center gap-2 self-start rounded-full border border-slate-200 bg-white px-3 text-xs text-slate-600 sm:self-auto">
-        <CalendarDays size={14} aria-hidden="true" /> {formatDate(today)}
-      </span>
-    </div>
+    <PageHeader
+      eyebrow={item.eyebrow}
+      title={item.title}
+      description={item.description}
+      actions={section === "journal" ? (
+        <a className="page-header-action hidden min-h-10 items-center gap-2 rounded-lg bg-accent-action px-3 text-sm font-semibold text-accent-contrast hover:bg-accent-action-hover" href="#activity-title">
+          <Plus size={16} aria-hidden="true" />
+          <span>Log activity</span>
+        </a>
+      ) : (
+        <span className="page-header-date inline-flex min-h-9 items-center gap-2 rounded-full border border-slate-200 bg-white px-3 text-xs text-slate-600">
+          <CalendarDays size={14} aria-hidden="true" /> {formatDate(today)}
+        </span>
+      )}
+    />
   );
 }
 
@@ -1063,17 +1777,23 @@ function DashboardInternshipSummary({
   today,
   elapsedScheduledDays,
   totalScheduledDays,
+  scheduledProgressPercent,
   elapsedCalendarDays,
+  remainingCalendarDays,
   totalCalendarDays,
-  timePercent
+  timePercent,
+  milestones
 }: {
   internship: Internship;
   today: string;
   elapsedScheduledDays: number;
   totalScheduledDays: number;
+  scheduledProgressPercent: number;
   elapsedCalendarDays: number;
+  remainingCalendarDays: number;
   totalCalendarDays: number;
   timePercent: number;
+  milestones: Array<{ id: string; date: string; title: string; completed: boolean }>;
 }) {
   const lifecycleLabel: Record<Internship["status"], string> = {
     notStarted: "Upcoming",
@@ -1096,18 +1816,62 @@ function DashboardInternshipSummary({
       </div>
       <div className="internship-summary-progress">
         <div className="internship-summary-progress-heading">
-          <span>Time elapsed</span><strong>{timePercent}%</strong>
+          <span>Calendar progress</span><strong>{timePercent}%</strong>
         </div>
-        <div className="internship-progress-track" role="progressbar" aria-label="Calendar time elapsed" aria-valuenow={timePercent} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className="internship-progress-track"
+          role="progressbar"
+          aria-label="Calendar time elapsed"
+          aria-valuenow={timePercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuetext={`${elapsedCalendarDays} of ${totalCalendarDays} calendar days elapsed; ${remainingCalendarDays} remaining`}
+        >
           <span style={{ width: `${timePercent}%` }} />
+          {milestones.map((milestone) => {
+            const position = Math.min(100, Math.max(
+              0,
+              ((daysBetween(internship.startDate, milestone.date) + 0.5) / totalCalendarDays) * 100
+            ));
+            return (
+              <span
+                key={milestone.id}
+                className={`internship-progress-marker ${milestone.completed ? "is-complete" : ""}`}
+                style={{ left: `${position}%` }}
+                title={`${milestone.title} · ${formatDate(milestone.date)}${milestone.completed ? " · Complete" : ""}`}
+                aria-hidden="true"
+              />
+            );
+          })}
         </div>
         <div className="internship-summary-dates">
           <span>Started {formatDate(internship.startDate)}</span>
           <span>Ends {formatDate(internship.endDate)}</span>
         </div>
-        <p>{elapsedCalendarDays} of {totalCalendarDays} calendar days elapsed · {elapsedScheduledDays} of {totalScheduledDays} scheduled workdays elapsed</p>
+        <p className="internship-summary-calendar-count">
+          {elapsedCalendarDays} elapsed · {remainingCalendarDays} calendar days remaining
+        </p>
+        <div className="internship-summary-schedule">
+          <div className="internship-summary-progress-heading">
+            <span>Scheduled workdays</span>
+            <strong>{elapsedScheduledDays} / {totalScheduledDays}{totalScheduledDays > 0 ? ` · ${scheduledProgressPercent}%` : ""}</strong>
+          </div>
+          <div
+            className="internship-schedule-track"
+            role="progressbar"
+            aria-label="Scheduled workdays elapsed"
+            aria-valuenow={scheduledProgressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuetext={totalScheduledDays > 0
+              ? `${elapsedScheduledDays} of ${totalScheduledDays} scheduled workdays elapsed`
+              : "No scheduled workdays"}
+          >
+            <span style={{ width: `${scheduledProgressPercent}%` }} />
+          </div>
+        </div>
       </div>
-      <Link to="/internships" className="internship-summary-link">Internship overview <ArrowRight size={14} aria-hidden="true" /></Link>
+      <Link to="/internships" className="internship-summary-link">View internship <ArrowRight size={14} aria-hidden="true" /></Link>
       <span className="sr-only">As of {formatDate(today)}</span>
     </section>
   );
@@ -1128,9 +1892,9 @@ function DashboardMetricCard({
 }) {
   return (
     <Link className="dashboard-stat" to={to}>
-      <div className="flex items-start justify-between"><p>{label}</p>{icon}</div>
-      <strong className="mt-4 block text-2xl">{value}</strong>
-      <small>{note}</small>
+      <div className="dashboard-stat__heading"><p>{label}</p><span className="dashboard-stat__icon">{icon}</span></div>
+      <strong className="dashboard-stat__value">{value}</strong>
+      <small className="dashboard-stat__note">{note}</small>
     </Link>
   );
 }
@@ -1148,6 +1912,8 @@ function DashboardContent({
   onPeriodChange,
   onCustomRangeChange,
   internship,
+  scheduleSnapshots,
+  scheduleExceptions,
   timezone,
   profileName,
   quickEntryOpen,
@@ -1173,7 +1939,6 @@ function DashboardContent({
   onGoalCreate,
   onSkillCreate,
   onGoalMilestoneToggle,
-  onSkillLevelChange,
   events,
   latestFeedback,
   onEventCreate,
@@ -1191,6 +1956,8 @@ function DashboardContent({
   onPeriodChange: (period: DashboardPeriod) => void;
   onCustomRangeChange: (range: { start: string; end: string }) => void;
   internship: Internship;
+  scheduleSnapshots: ScheduleSnapshot[];
+  scheduleExceptions: ScheduleException[];
   timezone: string;
   profileName: string;
   quickEntryOpen: boolean;
@@ -1218,7 +1985,6 @@ function DashboardContent({
   onGoalCreate: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   onSkillCreate: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   onGoalMilestoneToggle: (goalId: string, milestoneIndex: number) => void;
-  onSkillLevelChange: (skillId: string, level: number) => void;
   onEventCreate: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   onFeedbackCreate: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
 }) {
@@ -1231,7 +1997,9 @@ function DashboardContent({
   const [hoursChartMode, setHoursChartMode] = useState<"daily" | "cumulative">("daily");
   const [selectedCategory, setSelectedCategory] = useState<ActivityCategory | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const quickEntryDialogRef = useRef<HTMLElement | null>(null);
   const { preference, setPreference } = useTheme();
+  useModalFocus(quickEntryDialogRef, quickEntryOpen, () => onQuickEntryOpenChange(false));
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -1263,21 +2031,29 @@ function DashboardContent({
   }
   const activityMinutes = Array.from(minutesByDate.values()).reduce((sum, minutes) => sum + minutes, 0);
 
-  const elapsedScheduledDays = getScheduledDayCount(internship.startDate, today, internship.scheduledWeekdays);
-  const totalScheduledDays = getScheduledDayCount(internship.startDate, internship.endDate, internship.scheduledWeekdays);
+  const scheduledProgress = getScheduledWorkdayProgress(
+    internship.startDate,
+    internship.endDate,
+    today,
+    internship.scheduledWeekdays
+  );
+  const totalScheduledDays = scheduledProgress.total;
+  const elapsedScheduledDays = scheduledProgress.elapsed;
 
   const totalCalendarDays = daysBetween(internship.startDate, internship.endDate) + 1;
   const elapsedCalendarDays = today < internship.startDate
     ? 0
     : Math.min(daysBetween(internship.startDate, today) + 1, totalCalendarDays);
+  const remainingCalendarDays = Math.max(0, totalCalendarDays - elapsedCalendarDays);
   const timePercent = totalCalendarDays > 0 ? Math.min(100, Math.round(elapsedCalendarDays / totalCalendarDays * 100)) : 0;
+  const scheduledProgressPercent = scheduledProgress.percent;
   const openTasks = tasks.filter((task) => task.status !== "done" && task.status !== "cancelled");
   const completedTasks = tasks.filter((task) => task.status === "done");
   const completedTasksInPeriod = completedTasks.filter((task) => task.completedAt
     && dateInTimezone(task.completedAt.toDate(), timezone) >= startDate
     && dateInTimezone(task.completedAt.toDate(), timezone) <= endDate);
   const overdueTasks = openTasks.filter((task) => task.dueDate && task.dueDate < today).length;
-  const highPriorityTasks = openTasks.filter((task) => task.priority === "high");
+  const highPriorityTasks = openTasks.filter((task) => task.priority === "high" || task.priority === "urgent");
   const inProgressTasks = openTasks.filter((task) => task.status === "inProgress");
 
   const rangeDayCount = Math.max(1, Math.min(31, daysBetween(startDate, endDate) + 1));
@@ -1294,7 +2070,8 @@ function DashboardContent({
       ? internship.actualEndDate ?? internship.endDate
       : internship.endDate,
     scheduledWeekdays: internship.scheduledWeekdays,
-    workingHoursPerDay: internship.workingHoursPerDay
+    workingHoursPerDay: internship.workingHoursPerDay,
+    scheduleSnapshots
   });
   const cumulativeHoursTotal = cumulativeHoursData[cumulativeHoursData.length - 1];
   const hasCumulativeHours = Boolean(cumulativeHoursTotal
@@ -1329,8 +2106,33 @@ function DashboardContent({
   const upcomingTasks = openTasks
     .filter((task) => task.dueDate && task.dueDate >= today)
     .sort((left, right) => (left.dueDate ?? "").localeCompare(right.dueDate ?? ""));
-  const activeGoals = goals.filter((goal) => goal.status === "active");
+  const activeGoals = goals.filter((goal) =>
+    goal.status === "active" || goal.status === "in_progress" || goal.status === "at_risk"
+  );
+  const internshipMilestones = goals.flatMap((goal) => goal.milestones.flatMap((milestone) => (
+    milestone.targetDate && milestone.targetDate >= internship.startDate && milestone.targetDate <= internship.endDate
+      ? [{
+          id: `${goal.id}-${milestone.id}`,
+          date: milestone.targetDate,
+          title: milestone.title,
+          completed: milestone.completed
+        }]
+      : []
+  ))).sort((left, right) => left.date.localeCompare(right.date));
   const trackedSkills = skills;
+  const todayActivityMinutes = heatmapActivities
+    .filter((activity) => activity.workDate === today)
+    .reduce((sum, activity) => sum + Math.max(0, (activity.endAt.toMillis() - activity.startAt.toMillis()) / 60_000), 0);
+  const hasOpenFocusedTask = focus.taskIds.some((taskId) => openTasks.some((task) => task.id === taskId));
+  const dashboardInsights = getDashboardInsights({
+    overdueTaskCount: overdueTasks,
+    hasOpenTasks: openTasks.length > 0,
+    hasOpenFocusedTask,
+    activityMinutesToday: todayActivityMinutes,
+    hasJournalEntryToday: Boolean(todayLog),
+    skillCount: trackedSkills.length,
+    skillsAvailable: !contextLoading && !contextError
+  });
   const recentActivities = [
     ...logs.map((log) => ({
       id: `journal-${log.businessDate}`,
@@ -1416,52 +2218,58 @@ function DashboardContent({
 
   return (
     <div className="grid gap-5">
-      <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end" aria-labelledby="dashboard-greeting">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-blue-800">Good {getDayPart(timezone)}, {name}</p>
-          <h1 id="dashboard-greeting" className="mt-2 font-display text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Here is your internship at a glance.</h1>
-          <p className="mt-2 text-sm text-slate-600">{formatDate(today)} · {internship.position} at {internship.company}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <label className="dashboard-search relative min-w-32 flex-1 sm:min-w-52 sm:flex-none">
-            <span className="sr-only">Search dashboard</span>
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} aria-hidden="true" />
-            <input
-              ref={searchInputRef}
-              className="min-h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none ring-blue-600 placeholder:text-slate-400 focus:ring-2"
-              value={showSearch}
-              onChange={(event) => setShowSearch(event.target.value)}
-              placeholder="Search tasks..."
-            />
-          </label>
-          <button className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast sm:hidden" type="button" onClick={() => onQuickEntryOpenChange(true)}>
-            <Plus size={16} aria-hidden="true" /> New entry
-          </button>
-        </div>
-      </section>
+      <PageHeader
+        eyebrow={`Good ${getDayPart(timezone)}, ${name}`}
+        title="Internship overview"
+        description={`${formatDate(today)} · ${internship.position} at ${internship.company}`}
+        actions={
+          <div className="dashboard-heading__actions w-full">
+            <label className="dashboard-search relative min-w-32 flex-1 sm:min-w-52 sm:flex-none">
+              <span className="sr-only">Search dashboard</span>
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} aria-hidden="true" />
+              <input
+                ref={searchInputRef}
+                className="min-h-10 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none ring-blue-600 placeholder:text-slate-400 focus:ring-2"
+                value={showSearch}
+                onChange={(event) => setShowSearch(event.target.value)}
+                placeholder="Search tasks..."
+              />
+            </label>
+            <button className="dashboard-primary-action" type="button" onClick={() => onQuickEntryOpenChange(true)}>
+              <Plus size={16} aria-hidden="true" />
+              Log activity
+            </button>
+          </div>
+        }
+      />
 
-      <section className="flex items-center justify-between gap-3" aria-label="Dashboard date filter">
-        <p className="text-xs font-medium text-slate-500">Overview updates together</p>
-        <div className="flex rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Date range">
-          {([
-            ["thisWeek", "This week"],
-            ["lastWeek", "Last week"],
-            ["thisMonth", "This month"],
-            ["lastMonth", "Last month"],
-            ["custom", "Custom"]
-          ] as const).map(([item, label]) => (
+      <section className="dashboard-date-filter flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3" aria-label="Dashboard date filter">
+        <p className="text-sm font-semibold text-slate-700 sm:text-xs sm:font-medium sm:text-slate-500">
+          <span className="sm:hidden">Date range</span>
+          <span className="hidden sm:inline">Cards and charts update together</span>
+        </p>
+        <div className="dashboard-period-picker" role="group" aria-label="Date range">
+          {dashboardPeriodOptions.map(({ value, label }) => (
             <button
-              key={item}
+              key={value}
               type="button"
-              className={`min-h-8 rounded-md px-3 text-xs font-semibold ${period === item ? "bg-navy text-white" : "text-slate-600 hover:bg-slate-50"}`}
-              aria-pressed={period === item}
-              onClick={() => onPeriodChange(item)}
+              className="dashboard-period-picker__option"
+              aria-pressed={period === value}
+              onClick={() => onPeriodChange(value)}
             >
               {label}
             </button>
           ))}
         </div>
       </section>
+
+      <nav className="dashboard-section-nav" aria-label="Jump to dashboard section">
+        <span>Jump to</span>
+        <a href="#dashboard-analytics">Analytics</a>
+        <a href="#dashboard-plan">Focus and goals</a>
+        <a href="#dashboard-recent">Activity and deadlines</a>
+        <a href="#dashboard-reflection">Weekly reflection</a>
+      </nav>
 
       {period === "custom" && (
         <div className="flex flex-wrap items-end gap-3">
@@ -1475,16 +2283,42 @@ function DashboardContent({
         </div>
       )}
 
-      {!contextLoading && !contextError && !todayLog && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-950">
-          <span><strong>No entry yet today.</strong> Capture a quick update before the day gets away.</span>
-          <Link className="font-semibold underline decoration-blue-300 underline-offset-4" to="/journal">Add today’s entry</Link>
-        </div>
+      {!contextLoading && !contextError && (
+        todayLog ? (
+          <div className="dashboard-entry-reminder dashboard-entry-reminder--complete">
+            <span className="dashboard-entry-reminder__icon" aria-hidden="true"><Check size={18} /></span>
+            <div className="dashboard-entry-reminder__copy">
+              <strong>Today’s journal is saved</strong>
+              <p>Your entry is ready whenever you want to review it.</p>
+            </div>
+            <Link className="dashboard-entry-reminder__action" to={`/journal?date=${today}`}>View or edit entry <ArrowRight size={14} aria-hidden="true" /></Link>
+          </div>
+        ) : (
+          <div className="dashboard-entry-reminder">
+            <span className="dashboard-entry-reminder__icon" aria-hidden="true"><CalendarDays size={18} /></span>
+            <div className="dashboard-entry-reminder__copy">
+              <strong>No entry yet today</strong>
+              <p>Capture a quick update before the day gets away.</p>
+            </div>
+            <Link className="dashboard-entry-reminder__action" to={`/journal?date=${today}`}>Add today’s entry <ArrowRight size={14} aria-hidden="true" /></Link>
+          </div>
+        )
       )}
 
-      <DashboardInternshipSummary internship={internship} today={today} elapsedScheduledDays={elapsedScheduledDays} totalScheduledDays={totalScheduledDays} elapsedCalendarDays={elapsedCalendarDays} totalCalendarDays={totalCalendarDays} timePercent={timePercent} />
+      <DashboardInternshipSummary
+        internship={internship}
+        today={today}
+        elapsedScheduledDays={elapsedScheduledDays}
+        totalScheduledDays={totalScheduledDays}
+        scheduledProgressPercent={scheduledProgressPercent}
+        elapsedCalendarDays={elapsedCalendarDays}
+        remainingCalendarDays={remainingCalendarDays}
+        totalCalendarDays={totalCalendarDays}
+        timePercent={timePercent}
+        milestones={internshipMilestones}
+      />
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Dashboard summary">
+      <section className="dashboard-summary-grid grid grid-cols-2 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Dashboard summary">
         <DashboardMetricCard
           to="/journal"
           label={`Activity time · ${formatRangeLabel(startDate, endDate)}`}
@@ -1507,7 +2341,7 @@ function DashboardContent({
           icon={<ListTodo size={16} aria-hidden="true" />}
         />
         <DashboardMetricCard
-          to="/internships"
+          to="/skills"
           label="Skills tracked"
           value={contextLoading ? "Loading" : contextError ? "Unavailable" : trackedSkills.length >= 50 ? "50+" : String(trackedSkills.length)}
           note={contextLoading ? "Loading skill assessments" : contextError ? "Skills are temporarily unavailable" : trackedSkills.length === 0 ? "No skill assessments yet" : trackedSkills.length >= 50 ? "50+ current assessments" : "Current recorded assessments"}
@@ -1515,7 +2349,7 @@ function DashboardContent({
         />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]" aria-label="Dashboard analytics">
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]" id="dashboard-analytics" aria-label="Dashboard analytics">
         <article className="dashboard-panel">
           <div className="dashboard-panel-heading">
             <div><p>WORKING TIME</p><h2>{hoursChartMode === "daily" ? "Hours by day" : "Cumulative hours"}</h2></div>
@@ -1544,6 +2378,32 @@ function DashboardContent({
         </article>
       </section>
 
+      <section className="dashboard-insights dashboard-panel" aria-label="Suggested next steps">
+        <div className="dashboard-insights__heading">
+          <div>
+            <p>SMALL, PRACTICAL NEXT STEPS</p>
+            <h2>Suggestions from your progress</h2>
+          </div>
+          <span>Based on saved records</span>
+        </div>
+        {dashboardInsights.length > 0 ? (
+          <ul className="dashboard-insights__list">
+            {dashboardInsights.map((insight) => (
+              <li className="dashboard-insight" key={insight.id}>
+                <span className="dashboard-insight__mark" aria-hidden="true"><Sparkles size={16} /></span>
+                <div>
+                  <h3>{insight.title}</h3>
+                  <p>{insight.description}</p>
+                  <Link to={insight.href}>{insight.actionLabel}<ArrowRight size={14} aria-hidden="true" /></Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="dashboard-insights__empty">No follow-up suggestions from the loaded records right now.</p>
+        )}
+      </section>
+
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" aria-label="Attendance and category analytics">
         <article className="dashboard-panel">
           <div className="dashboard-panel-heading">
@@ -1560,6 +2420,8 @@ function DashboardContent({
                 today={today}
                 timezone={timezone}
                 scheduledWeekdays={internship.scheduledWeekdays}
+                scheduleSnapshots={scheduleSnapshots}
+                exceptions={scheduleExceptions}
                 workingHoursPerDay={internship.workingHoursPerDay}
                 internshipStatus={internship.status}
                 saving={taskSaving}
@@ -1613,7 +2475,7 @@ function DashboardContent({
         </article>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]" aria-label="Today and upcoming work">
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]" id="dashboard-plan" aria-label="Today and upcoming work">
         <article className="dashboard-panel">
           <div className="dashboard-panel-heading">
             <div><p>TODAY’S FOCUS</p><h2>Plan today</h2></div>
@@ -1623,24 +2485,31 @@ function DashboardContent({
             <span>{overdueTasks} overdue</span><span>{highPriorityTasks.length} high priority</span><span>{inProgressTasks.length} in progress</span>
           </div>
           <div className="today-task-list">
+            {focusCandidates.length > 0 && (
+              <div className="today-task-list__header" aria-hidden="true">
+                <span />
+                <span className="today-task-list__task-heading">Task</span>
+                <div className="today-task-list__control-headings"><span>Status</span><span>Priority</span></div>
+              </div>
+            )}
             {focusCandidates.length > 0 ? focusCandidates.map((task) => (
               <div key={task.id}>
                 <button className={`task-checkbox ${focus.taskIds.includes(task.id) ? "selected" : ""}`} type="button" aria-label={`${focus.taskIds.includes(task.id) ? "Remove from" : "Add to"} today's focus: ${task.title}`} aria-pressed={focus.taskIds.includes(task.id)} onClick={() => onFocusToggle(task.id)} />
                 <div className="min-w-0">
-                  <Link to="/tasks" className="truncate text-sm font-semibold text-navy hover:underline">{task.title}</Link>
+                  <Link to="/tasks" className="block min-w-0 truncate text-sm font-semibold text-navy hover:underline">{task.title}</Link>
                   <small>{task.dueDate && task.dueDate < today ? `Overdue · ${formatDate(task.dueDate)}` : task.dueDate === today ? "Due today" : task.status === "inProgress" ? "In progress" : "High priority"}</small>
                 </div>
                 <div className="task-controls">
-                  <select aria-label={`Status for ${task.title}`} value={task.status} disabled={taskSaving} onChange={(event) => {
+                  <AppSelect aria-label={`Status for ${task.title}`} value={task.status} disabled={taskSaving} onChange={(event) => {
                     if (isTaskStatus(event.target.value)) onTaskStatusChange(task.id, event.target.value);
                   }}>
-                    <option value="todo">To do</option><option value="inProgress">In progress</option><option value="review">Review</option><option value="done">Done</option><option value="cancelled">Cancelled</option>
-                  </select>
-                  <select aria-label={`Priority for ${task.title}`} value={task.priority} disabled={taskSaving} onChange={(event) => {
+                    <option value="todo">To do</option><option value="inProgress">In progress</option><option value="blocked">Blocked</option><option value="review">In review</option><option value="done">Done</option><option value="cancelled">Cancelled</option>
+                  </AppSelect>
+                  <AppSelect aria-label={`Priority for ${task.title}`} value={task.priority} disabled={taskSaving} onChange={(event) => {
                     if (isTaskPriority(event.target.value)) onTaskPriorityChange(task.id, event.target.value);
                   }}>
-                    <option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
-                  </select>
+                    <option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+                  </AppSelect>
                 </div>
               </div>
             )) : (
@@ -1656,7 +2525,7 @@ function DashboardContent({
                 <label>Task title<input name="title" required maxLength={160} autoFocus placeholder="What needs to get done?" /></label>
                 <div className="grid grid-cols-2 gap-2">
                   <label>Due date<input name="dueDate" type="date" min={today} /></label>
-                  <label>Priority<select name="priority" defaultValue="medium"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+                  <label>Priority<AppSelect name="priority" defaultValue="medium"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></AppSelect></label>
                 </div>
                 <input type="hidden" name="startDate" value={today} />
                 <input type="hidden" name="source" value="self" />
@@ -1672,7 +2541,7 @@ function DashboardContent({
         <article className="dashboard-panel">
           <div className="dashboard-panel-heading">
             <div><p>GOALS</p><h2>Placement goals</h2></div>
-            <Target size={16} aria-hidden="true" />
+            <Link className="dashboard-panel-heading__link" to="/goals">Manage goals <ArrowRight size={14} aria-hidden="true" /></Link>
           </div>
           {contextLoading
             ? <div className="loading-skeleton mt-4 h-36 rounded-lg" aria-label="Loading goals and skills" />
@@ -1728,14 +2597,9 @@ function DashboardContent({
                           <div className="goal-progress" role="progressbar" aria-label={`${skill.name} current proficiency`} aria-valuenow={skill.currentLevel} aria-valuemin={0} aria-valuemax={5}>
                             <i style={{ width: `${skill.currentLevel / 5 * 100}%` }} />
                           </div>
-                          <label className="skill-assessment">Record current level
-                            <select value={skill.currentLevel} disabled={taskSaving} onChange={(event) => onSkillLevelChange(skill.id, Number(event.target.value))}>
-                              {[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>Level {level}</option>)}
-                            </select>
-                          </label>
                         </div>
                       ))}
-                      <p className="recent-learning">Levels reflect your last recorded assessment only.</p>
+                      <p className="recent-learning">Self-assessments include a reason and are never inferred from activity. <Link to="/skills" className="underline underline-offset-2">Review skills</Link></p>
                     </div>
                   ) : (
                     <div className="skills-overview">
@@ -1752,9 +2616,9 @@ function DashboardContent({
                     }}>
                       <label>Skill name<input name="name" required maxLength={100} /></label>
                       <div className="grid grid-cols-3 gap-2">
-                        <label>Starting level<select name="startingLevel" defaultValue="0">{[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}</option>)}</select></label>
-                        <label>Current level<select name="currentLevel" defaultValue="0">{[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}</option>)}</select></label>
-                        <label>Target level<select name="targetLevel" defaultValue="5">{[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}</option>)}</select></label>
+                        <label>Starting level<AppSelect name="startingLevel" defaultValue="0">{[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}</option>)}</AppSelect></label>
+                        <label>Current level<AppSelect name="currentLevel" defaultValue="0">{[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}</option>)}</AppSelect></label>
+                        <label>Target level<AppSelect name="targetLevel" defaultValue="5">{[0, 1, 2, 3, 4, 5].map((level) => <option key={level} value={level}>{level}</option>)}</AppSelect></label>
                       </div>
                       <div><button type="submit" disabled={taskSaving}>{taskSaving ? "Saving…" : "Save assessment"}</button><button type="button" onClick={() => setShowSkillForm(false)}>Cancel</button></div>
                     </form>
@@ -1764,7 +2628,7 @@ function DashboardContent({
         </article>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)]" aria-label="Recent work and deadlines">
+      <section className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)]" id="dashboard-recent" aria-label="Recent work and deadlines">
         <article className="dashboard-panel">
           <div className="dashboard-panel-heading">
             <div><p>ACTIVITY</p><h2>Recent activity</h2></div>
@@ -1812,7 +2676,7 @@ function DashboardContent({
               <label>Event title<input name="title" required maxLength={160} /></label>
               <div className="grid grid-cols-2 gap-2">
                 <label>Date<input name="date" type="date" min={today} max={shiftDate(today, 60)} required /></label>
-                <label>Type<select name="type" defaultValue="meeting"><option value="meeting">Meeting</option><option value="report">Report</option><option value="evaluation">Evaluation</option><option value="reminder">Reminder</option></select></label>
+                <label>Type<AppSelect name="type" defaultValue="meeting"><option value="meeting">Meeting</option><option value="report">Report</option><option value="evaluation">Evaluation</option><option value="reminder">Reminder</option></AppSelect></label>
               </div>
               <div><button type="submit" disabled={taskSaving}>{taskSaving ? "Saving…" : "Save event"}</button><button type="button" onClick={() => setShowEventForm(false)}>Cancel</button></div>
             </form>
@@ -1893,34 +2757,36 @@ function DashboardContent({
       />
       {quickEntryOpen && (
         <div className="quick-entry-backdrop" role="presentation">
-          <section className="quick-entry-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title">
-            <div className="dashboard-panel-heading">
+          <section ref={quickEntryDialogRef} className="quick-entry-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-entry-title" tabIndex={-1}>
+            <header className="quick-entry-dialog__header dashboard-panel-heading">
               <div><p>QUICK CAPTURE</p><h2 id="quick-entry-title">Log an activity</h2></div>
               <button type="button" className="dialog-close" aria-label="Close quick entry" onClick={() => onQuickEntryOpenChange(false)}>×</button>
+            </header>
+            <div className="quick-entry-dialog__content">
+              <p className="quick-entry-note">This saves a real activity interval and updates your charts. Attendance is recorded separately.</p>
+              <form className="quick-entry-form" onSubmit={(event) => {
+                event.preventDefault();
+                void onActivityCreate(event).then((saved) => {
+                  if (saved) onQuickEntryOpenChange(false);
+                });
+              }}>
+                <label>Date<input type="date" name="activityDate" max={today} defaultValue={today} required /></label>
+                <label>What did you work on?<input data-dialog-initial-focus name="title" maxLength={160} required placeholder="Activity title" /></label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label>Category<AppSelect name="category" defaultValue="development"><option value="development">Development</option><option value="testing">Testing</option><option value="meeting">Meeting</option><option value="learning">Learning</option><option value="unplanned">Unplanned</option></AppSelect></label>
+                  <label>Linked task<AppSelect name="taskId" defaultValue=""><option value="">No task linked</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</AppSelect></label>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <label>Start time<input type="time" name="startTime" required /></label>
+                  <label>End time<input type="time" name="endTime" required /></label>
+                </div>
+                <label>Short note<textarea name="description" rows={3} maxLength={3000} placeholder="What changed or did you learn?" /></label>
+                <div className="quick-entry-actions">
+                  <button type="button" className="quick-entry-cancel" onClick={() => onQuickEntryOpenChange(false)}>Cancel</button>
+                  <button type="submit" className="quick-entry-save" disabled={taskSaving}>{taskSaving ? "Saving…" : "Save activity"}</button>
+                </div>
+              </form>
             </div>
-            <p className="quick-entry-note">This saves a real activity interval and updates your charts. Attendance is recorded separately.</p>
-            <form className="quick-entry-form" onSubmit={(event) => {
-              event.preventDefault();
-              void onActivityCreate(event).then((saved) => {
-                if (saved) onQuickEntryOpenChange(false);
-              });
-            }}>
-              <label>Date<input type="date" name="activityDate" max={today} defaultValue={today} required /></label>
-              <label>What did you work on?<input name="title" autoFocus maxLength={160} required placeholder="Activity title" /></label>
-              <div className="grid grid-cols-2 gap-3">
-                <label>Category<select name="category" defaultValue="development"><option value="development">Development</option><option value="testing">Testing</option><option value="meeting">Meeting</option><option value="learning">Learning</option><option value="unplanned">Unplanned</option></select></label>
-                <label>Linked task<select name="taskId" defaultValue=""><option value="">No task linked</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label>Start time<input type="time" name="startTime" required /></label>
-                <label>End time<input type="time" name="endTime" required /></label>
-              </div>
-              <label>Short note<textarea name="description" rows={3} maxLength={3000} placeholder="What changed or did you learn?" /></label>
-              <div className="flex justify-end gap-2">
-                <button type="button" className="quick-entry-cancel" onClick={() => onQuickEntryOpenChange(false)}>Cancel</button>
-                <button type="submit" className="quick-entry-save" disabled={taskSaving}>{taskSaving ? "Saving…" : "Save activity"}</button>
-              </div>
-            </form>
           </section>
         </div>
       )}
@@ -1946,7 +2812,7 @@ function WeeklyReflection({
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <section className="dashboard-panel weekly-reflection" aria-labelledby="weekly-reflection-heading">
+    <section className="dashboard-panel weekly-reflection" id="dashboard-reflection" aria-labelledby="weekly-reflection-heading">
       <div className="dashboard-panel-heading">
         <div><p>WEEKLY REFLECTION · WEEK OF {formatDate(weekStart)}</p><h2 id="weekly-reflection-heading">What did this week teach you?</h2></div>
         <BookOpen size={17} aria-hidden="true" />
@@ -1984,6 +2850,8 @@ function AttendanceWidget({
   today,
   timezone,
   scheduledWeekdays,
+  scheduleSnapshots,
+  exceptions,
   workingHoursPerDay,
   internshipStatus,
   saving,
@@ -1994,6 +2862,8 @@ function AttendanceWidget({
   today: string;
   timezone: string;
   scheduledWeekdays: number[];
+  scheduleSnapshots: ScheduleSnapshot[];
+  exceptions: ScheduleException[];
   workingHoursPerDay: number;
   internshipStatus: Internship["status"];
   saving: boolean;
@@ -2005,14 +2875,19 @@ function AttendanceWidget({
     return () => window.clearInterval(timer);
   }, []);
 
-  const weekday = new Date(`${today}T00:00:00.000Z`).getUTCDay();
-  const scheduledToday = scheduledWeekdays.includes(weekday);
+  const scheduledDayType = resolveScheduledDayType(
+    today,
+    { scheduledWeekdays },
+    scheduleSnapshots,
+    exceptions
+  );
+  const effectiveDayType = day?.dayType ?? scheduledDayType;
   const explicitlyNonWorking = Boolean(day && ["leave", "holiday", "absence", "nonWorkingDay"].includes(day.dayType));
   const isOnBreak = Boolean(session?.activeBreakId);
   const active = Boolean(day?.activeSessionId);
   const isCompleted = Boolean(session && session.checkOutAt);
   const incomplete = Boolean(day?.dayType === "work" && !active && !isCompleted);
-  const nonWorking = !scheduledToday || explicitlyNonWorking;
+  const nonWorking = effectiveDayType !== "work" || explicitlyNonWorking;
   const stateLabel = nonWorking
     ? day?.dayType === "leave" ? "Leave" : day?.dayType === "holiday" ? "Holiday" : "Non-working day"
     : isOnBreak ? "On break"
@@ -2292,199 +3167,673 @@ export function LegacyDashboardContent({
 }
 
 function JournalContent({
+  userId,
+  internshipId,
   today,
+  recoveryKey,
   timezone,
   log,
   activities,
+  weekActivities,
+  weekLogs,
   deletedActivities,
   tasks,
+  skills,
+  goals,
+  events,
   saving,
   onSaveLog,
-  onAddActivity,
+  onDeleteLog,
+  onRestoreLog,
+  onDateChange,
+  history,
+  historySearch,
+  onHistorySearchChange,
+  historyRange,
+  onHistoryRangeChange,
+  historyView,
+  onHistoryViewChange,
+  historyLoading,
+  historyHasNextPage,
+  onHistoryNextPage,
+  onSaveActivity,
   onDeleteActivity,
   onRestoreActivity
 }: {
+  userId: string;
+  internshipId: string;
   today: string;
+  recoveryKey: string;
   timezone: string;
   log: Awaited<ReturnType<typeof getDailyLog>>;
   activities: Activity[];
+  weekActivities: Activity[];
+  weekLogs: DailyLog[];
   deletedActivities: Activity[];
   tasks: Array<{ id: string; title: string }>;
+  skills: DashboardSkill[];
+  goals: DashboardGoal[];
+  events: DashboardEvent[];
   saving: boolean;
-  onSaveLog: (event: FormEvent<HTMLFormElement>) => void;
-  onAddActivity: (event: FormEvent<HTMLFormElement>) => void;
+  onSaveLog: (log: DailyLog) => Promise<number>;
+  onDeleteLog: (revision: number) => Promise<void>;
+  onRestoreLog: (businessDate: string) => Promise<void>;
+  onDateChange: (date: string) => void;
+  history: DailyLog[];
+  historySearch: string;
+  onHistorySearchChange: (value: string) => void;
+  historyRange: { start: string; end: string };
+  onHistoryRangeChange: (range: { start: string; end: string }) => void;
+  historyView: "timeline" | "list" | "calendar";
+  onHistoryViewChange: (view: "timeline" | "list" | "calendar") => void;
+  historyLoading: boolean;
+  historyHasNextPage: boolean;
+  onHistoryNextPage: () => void;
+  onSaveActivity: (event: FormEvent<HTMLFormElement>) => Promise<boolean>;
   onDeleteActivity: (id: string) => void;
   onRestoreActivity: (id: string) => void;
 }) {
-  return (
-    <div className="mt-7 grid items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)]">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="mb-5 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-navy">Today’s reflection</h2>
-            <p className="mt-1 text-xs text-slate-500">Saved in {timezone} · {log ? `Revision ${log.revision}` : "New entry"}</p>
-          </div>
-          <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${log?.status === "published" ? "bg-teal-50 text-teal-800" : "bg-slate-100 text-slate-600"}`}>{log?.status ?? "draft"}</span>
-        </div>
-        <form key={`${today}-${log?.revision ?? 0}`} className="grid gap-4" onSubmit={onSaveLog}>
-          <TextAreaField label="Today’s priorities" name="priorities" defaultValue={log?.priorities ?? ""} maxLength={3000} rows={2} />
-          <TextAreaField label="Accomplishments" name="accomplishments" defaultValue={log?.accomplishments ?? ""} maxLength={5000} rows={3} />
-          <TextAreaField label="What I learned" name="learning" defaultValue={log?.learning ?? ""} maxLength={5000} rows={3} />
-          <TextAreaField label="Challenges" name="challenges" defaultValue={log?.challenges ?? ""} maxLength={5000} rows={2} />
-          <TextAreaField label="Solutions or support needed" name="solutions" defaultValue={log?.solutions ?? ""} maxLength={5000} rows={2} />
-          <TextAreaField label="Reflection" name="reflection" defaultValue={log?.reflection ?? ""} maxLength={10000} rows={4} />
-          <TextAreaField label="Focus for tomorrow" name="tomorrowFocus" defaultValue={log?.tomorrowFocus ?? ""} maxLength={3000} rows={2} />
-          <label className="grid gap-1.5 text-sm font-medium text-slate-700">
-            Entry state
-            <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 font-normal" name="status" defaultValue={log?.status ?? "draft"}>
-              <option value="draft">Draft</option><option value="published">Published</option>
-            </select>
-          </label>
-          <button className="inline-flex min-h-11 items-center justify-center gap-2 justify-self-start rounded-lg bg-accent-action px-4 text-sm font-semibold text-accent-contrast disabled:opacity-60" type="submit" disabled={saving}>
-            <Check size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save journal"}
-          </button>
-        </form>
-        <p className="mt-5 rounded-lg bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-900">Keep confidential company, customer, and personal information out of your journal.</p>
-      </section>
+  const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
+  const activityTitleRef = useRef<HTMLInputElement>(null);
+  const weekActivityMinutes = weekActivities.reduce((total, activity) =>
+    total + (activity.endAt.toMillis() - activity.startAt.toMillis()) / 60_000, 0);
 
-      <div className="grid gap-5">
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="mb-4">
-            <h2 className="font-display text-base font-semibold text-navy">Log an activity</h2>
-            <p className="mt-1 text-xs text-slate-500">Intervals use your selected timezone. Unambiguous local times are required around daylight-saving changes.</p>
+  useEffect(() => {
+    if (editingActivity) activityTitleRef.current?.focus();
+  }, [editingActivity]);
+
+  return (
+    <div className="mt-7 grid gap-5">
+      <section className="journal-weekly-summary" aria-label="Weekly journal summary">
+        <div className="journal-weekly-summary__intro">
+          <span className="journal-weekly-summary__mark" aria-hidden="true"><BookOpen size={18} /></span>
+          <div>
+            <p className="journal-weekly-summary__eyebrow">YOUR LAST 7 DAYS</p>
+            <h2>A little progress, every day.</h2>
+            <p>Every note helps you see how far you’ve come.</p>
           </div>
-          <form className="grid gap-3" onSubmit={onAddActivity}>
-            <Field label="Title" name="title" id="activity-title" required maxLength={160} placeholder="What did you work on?" />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-xs font-medium text-slate-700">Category
-                <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="category" defaultValue="development">
-                  <option value="development">Development</option><option value="meeting">Meeting</option><option value="learning">Learning</option><option value="testing">Testing</option><option value="unplanned">Unplanned</option>
-                </select>
-              </label>
-              <label className="grid gap-1.5 text-xs font-medium text-slate-700">Linked task
-                <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="taskId" defaultValue="">
-                  <option value="">No linked task</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
-                </select>
-              </label>
-            </div>
-            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Description
-              <textarea className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" name="description" maxLength={3000} />
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Work date
-              <span className="text-xs text-slate-600">Work date: {formatDate(today)} ({timezone})</span>
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="grid gap-1.5 text-xs font-medium text-slate-700">Start
-                <input className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-normal" name="startTime" type="time" defaultValue="09:00" required />
-              </label>
-              <label className="grid gap-1.5 text-xs font-medium text-slate-700">End
-                <input className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm font-normal" name="endTime" type="time" defaultValue="09:30" required />
-              </label>
-            </div>
-            <label className="flex min-h-9 items-center gap-2 text-xs text-slate-700"><input name="overnight" type="checkbox" className="size-4 accent-blue-700" /> Ends the next day</label>
-            <label className="flex min-h-9 items-center gap-2 text-xs text-slate-700"><input name="unplanned" type="checkbox" className="size-4 accent-blue-700" /> Mark as unplanned work</label>
-            <button className="inline-flex min-h-10 items-center justify-center gap-2 justify-self-start rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="submit" disabled={saving}><Plus size={15} aria-hidden="true" /> Add activity</button>
-          </form>
-        </section>
-        <ActivityList activities={activities} timezone={timezone} onDelete={onDeleteActivity} />
-        <DeletedActivityList activities={deletedActivities} timezone={timezone} onRestore={onRestoreActivity} />
+        </div>
+        <div className="journal-weekly-summary__stats">
+          <div className="journal-weekly-summary__stat">
+            <span>Journal days</span>
+            <strong>{weekLogs.length}<small> / 7</small></strong>
+            <span className="journal-weekly-summary__track" aria-hidden="true"><i style={{ width: `${Math.min(100, weekLogs.length / 7 * 100)}%` }} /></span>
+          </div>
+          <div className="journal-weekly-summary__stat">
+            <span>Work captured</span>
+            <strong>{weekActivityMinutes > 0 ? formatDuration(weekActivityMinutes) : "—"}</strong>
+            <span>{weekActivities.length ? `${weekActivities.length} logged ${weekActivities.length === 1 ? "activity" : "activities"}` : "Your activity will show here"}</span>
+          </div>
+          <div className="journal-weekly-summary__stat journal-weekly-summary__stat--status">
+            <span>Selected day</span>
+            <strong>{log?.status === "published" ? "Published" : log ? "Draft saved" : "Fresh page"}</strong>
+            <span>{formatDate(today)}</span>
+          </div>
+        </div>
+      </section>
+      <div className="journal-desktop-grid">
+        <JournalEditor
+          userId={userId}
+          internshipId={internshipId}
+          today={today}
+          recoveryKey={recoveryKey}
+          timezone={timezone}
+          log={log}
+          saving={saving}
+          tasks={tasks}
+          skills={skills}
+          goals={goals}
+          events={events}
+          onSave={onSaveLog}
+          onDelete={onDeleteLog}
+          onRestore={onRestoreLog}
+          onDateChange={onDateChange}
+        />
+        <div className="journal-side-stack">
+          <JournalHistory
+            today={today}
+            history={history}
+            search={historySearch}
+            onSearchChange={onHistorySearchChange}
+            range={historyRange}
+            onRangeChange={onHistoryRangeChange}
+            view={historyView}
+            onViewChange={onHistoryViewChange}
+            loading={historyLoading}
+            hasNextPage={historyHasNextPage}
+            onNextPage={onHistoryNextPage}
+            onDateChange={onDateChange}
+          />
+          <section className="journal-activity-panel" aria-label={`Activity for ${formatDate(today)}`}>
+            <ActivityList
+              activities={activities}
+              tasks={tasks}
+              timezone={timezone}
+              onEdit={(activity) => setEditingActivity(activity)}
+              onDelete={onDeleteActivity}
+            />
+            <section className="journal-activity-form" aria-labelledby="journal-activity-form-title">
+              <div className="journal-activity-form__heading">
+                <h2 id="journal-activity-form-title">{editingActivity ? "Edit activity" : "Log an activity"}</h2>
+                <p>Capture work connected to this journal day.</p>
+              </div>
+              <form
+                key={editingActivity?.id ?? "new"}
+                className="grid gap-3"
+                onSubmit={async (event) => {
+                  if (await onSaveActivity(event)) setEditingActivity(null);
+                }}
+              >
+                <input type="hidden" name="activityId" value={editingActivity?.id ?? ""} />
+                <input type="hidden" name="expectedRevision" value={editingActivity?.revision ?? ""} />
+                <input type="hidden" name="activityDate" value={editingActivity?.workDate ?? today} />
+                <input type="hidden" name="activityTimezone" value={editingActivity?.timezone ?? timezone} />
+                <label className="journal-activity-field">Title
+                  <input ref={activityTitleRef} id="activity-title" name="title" type="text" required maxLength={160} placeholder="What did you work on?" defaultValue={editingActivity?.title ?? ""} />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="journal-activity-field">Category
+                    <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="category" defaultValue={editingActivity?.category ?? "development"}>
+                      <option value="development">Development</option><option value="meeting">Meeting</option><option value="learning">Learning</option><option value="testing">Testing</option><option value="unplanned">Unplanned</option>
+                    </AppSelect>
+                  </label>
+                  <label className="journal-activity-field">Linked task
+                    <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="taskId" defaultValue={editingActivity?.taskId ?? ""}>
+                      <option value="">No linked task</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+                    </AppSelect>
+                  </label>
+                </div>
+                <label className="journal-activity-field">Description
+                  <textarea name="description" maxLength={3000} defaultValue={editingActivity?.description ?? ""} />
+                </label>
+                <p className="journal-activity-date">Work date: {formatDate(editingActivity?.workDate ?? today)} · {editingActivity?.timezone ?? timezone}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="journal-activity-field">Start
+                    <input name="startTime" type="time" required defaultValue={editingActivity ? formatTimeInput(editingActivity.startAt.toDate(), editingActivity.timezone) : "09:00"} />
+                  </label>
+                  <label className="journal-activity-field">End
+                    <input name="endTime" type="time" required defaultValue={editingActivity ? formatTimeInput(editingActivity.endAt.toDate(), editingActivity.timezone) : "09:30"} />
+                  </label>
+                </div>
+                <label className="journal-activity-check"><input name="overnight" type="checkbox" defaultChecked={editingActivity ? dateInTimezone(editingActivity.endAt.toDate(), editingActivity.timezone) !== editingActivity.workDate : false} /> Ends the next day</label>
+                <label className="journal-activity-check"><input name="unplanned" type="checkbox" defaultChecked={editingActivity?.unplanned ?? false} /> Mark as unplanned work</label>
+                <div className="journal-activity-form__actions">
+                  {editingActivity && <button className="journal-activity-cancel" type="button" disabled={saving} onClick={() => setEditingActivity(null)}>Cancel</button>}
+                  <button className="journal-activity-submit" type="submit" disabled={saving}>{saving ? "Saving…" : editingActivity ? "Save changes" : "Add activity"}</button>
+                </div>
+              </form>
+            </section>
+            <DeletedActivityList activities={deletedActivities} timezone={timezone} onRestore={onRestoreActivity} />
+          </section>
+        </div>
       </div>
     </div>
   );
 }
 
-function TasksContent({
-  tasks,
-  activities,
+export function JournalEditor({
+  userId,
+  internshipId,
   today,
   timezone,
-  completedOn,
+  recoveryKey,
+  log,
   saving,
-  onCreate,
-  onStatusChange
+  tasks,
+  skills,
+  goals,
+  events,
+  onSave,
+  onDelete,
+  onRestore,
+  onDateChange
 }: {
-  tasks: Task[];
-  activities: Activity[];
+  userId: string;
+  internshipId: string;
   today: string;
   timezone: string;
-  completedOn: string;
+  recoveryKey: string;
+  log: DailyLog | null;
   saving: boolean;
-  onCreate: (event: FormEvent<HTMLFormElement>) => void;
-  onStatusChange: (id: string, status: TaskStatus) => void;
+  tasks: Array<{ id: string; title: string }>;
+  skills: DashboardSkill[];
+  goals: DashboardGoal[];
+  events: DashboardEvent[];
+  onSave: (log: DailyLog) => Promise<number>;
+  onDelete: (revision: number) => Promise<void>;
+  onRestore: (date: string) => Promise<void>;
+  onDateChange: (date: string) => void;
 }) {
-  const visibleTasks = completedOn
-    ? tasks.filter((task) => task.status === "done" && task.completedAt
-      && dateInTimezone(task.completedAt.toDate(), timezone) === completedOn)
-    : tasks;
-  return (
-    <div className="mt-7 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-base font-semibold text-navy">{completedOn ? `Completed · ${formatDate(completedOn)}` : "Your tasks"}</h2>
-            {completedOn && <Link className="text-xs font-semibold text-blue-800 underline" to="/tasks">Clear date filter</Link>}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">{tasks.length} loaded · capped at 100 records</p>
-        </div>
-        {visibleTasks.length === 0 ? (
-          <EmptyState
-            eyebrow="A clear next step"
-            title={completedOn ? "No completed tasks on this date" : "Make space for your first task"}
-            text={completedOn ? "There are no completed task records for this date in the loaded task list." : "Capture a small next step, a deadline, or something you want to learn. Your list will take shape as you go."}
-            icon={<ClipboardList size={21} aria-hidden="true" />}
-            action={completedOn ? undefined : <a className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-900" href="#task-title">Create your first task <ArrowRight size={14} aria-hidden="true" /></a>}
-          />
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {visibleTasks.map((task) => (
-              <li key={task.id} className="grid gap-3 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_150px] sm:items-center">
-                <div className="min-w-0">
-                  <h3 className="truncate text-sm font-semibold text-navy">{task.title}</h3>
-                  <p className="mt-1 text-xs text-slate-500">{task.category} · {task.priority} priority · {task.dueDate ? `Due ${formatDate(task.dueDate)}` : "No due date"}</p>
-                  <p className="mt-1 text-xs font-medium text-blue-800">
-                    Task time · last 7 days: {formatLinkedTaskTime(task.id, activities)}
-                  </p>
-                  {task.description && <p className="mt-2 text-xs leading-5 text-slate-600">{task.description}</p>}
-                </div>
-                <label className="grid gap-1 text-[11px] font-medium text-slate-500">Status
-                  <select className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700" value={task.status} onChange={(event) => { if (isTaskStatus(event.target.value)) onStatusChange(task.id, event.target.value); }}>
-                    <option value="todo">To do</option><option value="inProgress">In progress</option><option value="review">Review</option><option value="done">Done</option><option value="cancelled">Cancelled</option>
-                  </select>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+  const confirm = useConfirm();
+  const [recovery] = useState(() => loadJournalRecovery(recoveryKey, log, today, timezone));
+  const [draft, setDraft] = useState(recovery.draft);
+  const draftRef = useRef(draft);
+  const [dirty, setDirty] = useState(recovery.recovered);
+  const dirtyRef = useRef(recovery.recovered);
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "error" | "queued">(() => recovery.storageError ? "error" : "saved");
+  const [saveMessage, setSaveMessage] = useState(recovery.storageError);
+  const [tagInput, setTagInput] = useState(recovery.draft.tags.join(", "));
+  const [deleted, setDeleted] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  const requestInFlight = useRef(false);
+  const latestDraftRef = useRef(draft);
+  const journalBodyRef = useRef<HTMLTextAreaElement>(null);
+  const bodyWordCount = draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0;
+  const offlineMutationScope = { userId, internshipId };
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="font-display text-base font-semibold text-navy">Create a task</h2>
-        <form className="mt-4 grid gap-3" onSubmit={onCreate}>
-          <Field label="Task title" name="title" id="task-title" required maxLength={160} />
-          <Field label="Category" name="category" required maxLength={80} />
-          <label className="grid gap-1.5 text-xs font-medium text-slate-700">Description
-            <textarea className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" name="description" maxLength={5000} />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Priority
-              <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal" name="priority" defaultValue="medium"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Source
-              <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal" name="source" defaultValue="self"><option value="self">Myself</option><option value="supervisor">Supervisor</option><option value="teamMember">Team member</option><option value="other">Other</option></select>
-            </label>
+  useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!online) return;
+    const queued = readOfflineMutations(offlineMutationScope).filter((mutation) => mutation.kind === "journalSave");
+    if (queued.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      for (const mutation of queued) {
+        if (cancelled) return;
+        try {
+          await onSave(mutation.payload as DailyLog);
+          removeOfflineMutationPayload("journalSave", mutation.payload, offlineMutationScope);
+        } catch {
+          setSaveState("error");
+          setSaveMessage("A queued journal entry could not sync. It remains queued for another retry.");
+          return;
+        }
+      }
+      if (!cancelled) {
+        setSaveState("saved");
+        setSaveMessage("Queued journal entries synced.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [online, onSave, userId, internshipId]);
+
+  function updateDraft(patch: Partial<DailyLog>) {
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    latestDraftRef.current = next;
+    setDraft(next);
+    dirtyRef.current = true;
+    setDirty(true);
+    setSaveState("saved");
+    setSaveMessage("");
+    try {
+      window.localStorage.setItem(recoveryKey, JSON.stringify(next));
+      window.sessionStorage.setItem(recoveryKey, JSON.stringify(next));
+    } catch (reason) {
+      setSaveState("error");
+      setSaveMessage(readableError(reason, "Local draft recovery is unavailable in this browser session."));
+    }
+  }
+
+  function addWritingPrompt(prompt: string) {
+    const current = draftRef.current.body.trimEnd();
+    const nextBody = `${current}${current ? "\n\n" : ""}${prompt} `;
+    updateDraft({ body: nextBody });
+    window.requestAnimationFrame(() => {
+      journalBodyRef.current?.focus();
+      journalBodyRef.current?.setSelectionRange(nextBody.length, nextBody.length);
+    });
+  }
+
+  async function persist(status = draftRef.current.status) {
+    if (requestInFlight.current || !dirtyRef.current) return;
+    const snapshot = { ...latestDraftRef.current, status };
+    if (!online) {
+      enqueueOfflineMutation("journalSave", snapshot, offlineMutationScope);
+      setSaveState("queued");
+      setSaveMessage("Queued for sync when your connection returns.");
+      return;
+    }
+    requestInFlight.current = true;
+    const fingerprint = journalFingerprint(snapshot);
+    setSaveState("saving");
+    setSaveMessage("");
+    try {
+      const revision = await onSave(snapshot);
+      const stillCurrent = journalFingerprint(latestDraftRef.current) === fingerprint;
+      const saved = { ...snapshot, revision };
+      if (stillCurrent) {
+        draftRef.current = saved;
+        latestDraftRef.current = saved;
+        setDraft(saved);
+        dirtyRef.current = false;
+        setDirty(false);
+        removeOfflineMutationPayload("journalSave", snapshot, offlineMutationScope);
+        try {
+          window.localStorage.removeItem(recoveryKey);
+          window.sessionStorage.removeItem(recoveryKey);
+        } catch (reason) {
+          setSaveState("error");
+          setSaveMessage(readableError(reason, "The saved draft could not be cleared from this browser session."));
+          return;
+        }
+      } else {
+        const newer = { ...latestDraftRef.current, revision };
+        draftRef.current = newer;
+        latestDraftRef.current = newer;
+        setDraft(newer);
+        dirtyRef.current = true;
+        setDirty(true);
+      }
+      setSaveState("saved");
+    } catch (reason) {
+      setSaveState("error");
+      setSaveMessage(readableError(reason, "The journal entry could not be saved. Your text remains in this browser session."));
+    } finally {
+      requestInFlight.current = false;
+    }
+  }
+
+  const persistRef = useRef(persist);
+  persistRef.current = persist;
+  useEffect(() => {
+    if (!dirty || saving || !online || deleted) return;
+    const timer = window.setTimeout(() => void persistRef.current(), 900);
+    return () => window.clearTimeout(timer);
+  }, [dirty, draft, saving, online, deleted]);
+
+  async function removeEntry() {
+    if (!log || !await confirm({
+      title: "Remove this journal entry?",
+      message: "You can restore it from the confirmation message after it is removed.",
+      confirmLabel: "Remove entry",
+      tone: "danger"
+    })) return;
+    setDeleting(true);
+    try {
+      await onDelete(log.revision);
+      setDeleted(true);
+      dirtyRef.current = false;
+      setDirty(false);
+    } catch (reason) {
+      setSaveState("error");
+      setSaveMessage(readableError(reason, "The journal entry could not be removed."));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function undoRemove() {
+    try {
+      await onRestore(today);
+      setDeleted(false);
+      const restored = { ...draftRef.current, revision: (log?.revision ?? draftRef.current.revision) + 2 };
+      draftRef.current = restored;
+      latestDraftRef.current = restored;
+      setDraft(restored);
+      setSaveState("saved");
+      setSaveMessage("");
+    } catch (reason) {
+      setSaveState("error");
+      setSaveMessage(readableError(reason, "The journal entry could not be restored."));
+    }
+  }
+
+  const statusText = !online
+    ? "Offline · edits are saved locally, but not synchronized until connection returns"
+    : saveState === "queued"
+      ? "Queued offline · will sync when connection returns"
+    : saveState === "saving"
+      ? "Saving…"
+      : saveState === "error"
+        ? saveMessage || "Unable to save"
+        : dirty
+          ? "Unsaved changes · autosaving shortly"
+          : "All changes saved";
+
+  return (
+    <section id="journal-editor" className="journal-editor">
+      <header className="journal-editor__header">
+        <div className="journal-editor__identity">
+          <span className="journal-editor__icon" aria-hidden="true"><BookOpen size={19} /></span>
+          <div>
+            <p className="journal-editor__eyebrow">YOUR PRIVATE WORK LOG</p>
+            <h2>What would you like to remember?</h2>
+            <p className="journal-editor__date">{formatDate(today)} <span aria-hidden="true">·</span> {timezone}</p>
           </div>
-          <Field label="Assigned by (optional)" name="assigner" maxLength={160} />
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Start date" name="startDate" type="date" required defaultValue={today} />
-            <Field label="Due date" name="dueDate" type="date" />
+        </div>
+        <div className="journal-editor__header-actions">
+          <div className="journal-date-control" aria-label="Choose journal date">
+            <button type="button" onClick={() => onDateChange(shiftDate(today, -1))} aria-label="Previous day"><ArrowLeft size={16} aria-hidden="true" /></button>
+            <input aria-label="Journal date" type="date" value={today} onChange={(event) => { if (isDateOnly(event.target.value)) onDateChange(event.target.value); }} />
+            <button type="button" onClick={() => onDateChange(shiftDate(today, 1))} aria-label="Next day"><ArrowRight size={16} aria-hidden="true" /></button>
           </div>
-          <Field label="Estimated minutes (optional)" name="estimatedMinutes" type="number" min="0" max="100000" step="1" />
-          <Field label="Instructions (optional)" name="instructions" maxLength={5000} />
-          <Field label="Expected outcome (optional)" name="expectedOutcome" maxLength={3000} />
-          <button className="mt-1 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-accent-action px-3 text-sm font-semibold text-accent-contrast disabled:opacity-60" type="submit" disabled={saving}><Plus size={15} aria-hidden="true" /> Create task</button>
-        </form>
-      </section>
-    </div>
+          <span className={`journal-status-pill ${draft.status === "published" ? "is-published" : ""}`}>
+            <span aria-hidden="true" />{draft.status === "published" ? "Published" : "Draft"}
+          </span>
+          {draft.isLate && <span className="journal-status-pill is-late">Late entry</span>}
+        </div>
+      </header>
+      {today === dateInTimezone(new Date(), timezone) && !log && <div className="journal-empty-nudge">
+        <span className="journal-empty-nudge__mark" aria-hidden="true"><Sparkles size={16} /></span>
+        <div><strong>A fresh page</strong><p>No entry yet. Start with one thing you worked on—small progress counts.</p></div>
+      </div>}
+      {deleted ? (
+        <p className="journal-undo-banner" role="status">This entry was removed. <button type="button" onClick={() => void undoRemove()}>Undo</button></p>
+      ) : (
+        <>
+          {recovery.recovered && <p className="journal-recovery-banner" role="status">Your unsaved writing was recovered from this browser session.</p>}
+          {recovery.staleDraft && <p className="journal-conflict-banner">A local draft differs from the saved version. <button type="button" onClick={() => {
+            const candidate = { ...recovery.staleDraft!, revision: log?.revision ?? 0 };
+            draftRef.current = candidate;
+            latestDraftRef.current = candidate;
+            setDraft(candidate);
+            setTagInput(candidate.tags.join(", "));
+            dirtyRef.current = true;
+            setDirty(true);
+          }}>Restore local draft</button></p>}
+          <form className="journal-editor__form" onSubmit={(event) => { event.preventDefault(); void persistRef.current(); }}>
+            <label className="journal-title-field">Title
+              <input value={draft.title} maxLength={160} onChange={(event) => updateDraft({ title: event.target.value })} placeholder="Give today a name (optional)" />
+            </label>
+            <label className="journal-summary-field">A few words to remember
+              <textarea value={draft.summary} maxLength={2000} onChange={(event) => updateDraft({ summary: event.target.value })} placeholder="What was the most meaningful part of your day?" />
+            </label>
+            <div className="journal-writing-section">
+              <div className="journal-writing-section__heading">
+                <div><h3>Your notes</h3><p>Capture the details you’ll want to remember.</p></div>
+                <span>{bodyWordCount} {bodyWordCount === 1 ? "word" : "words"}</span>
+              </div>
+              <div className="journal-prompt-row">
+                <span>Need a starting point?</span>
+                <div>
+                  {["A small win", "Something I learned", "A challenge I worked through", "Tomorrow I want to"].map((prompt) => <button key={prompt} type="button" onClick={() => addWritingPrompt(`${prompt}…`)}>{prompt}</button>)}
+                </div>
+              </div>
+              <textarea ref={journalBodyRef} aria-label="Journal" value={draft.body} maxLength={20000} onChange={(event) => updateDraft({ body: event.target.value })} placeholder="Write as much or as little as you like. This space is yours." />
+            </div>
+            <details className="journal-disclosure">
+              <summary>Optional reflection prompts <span>Open only what feels useful</span></summary>
+              <div className="mt-4 grid gap-4">
+                <JournalTextArea label="Today’s priorities" value={draft.priorities} maxLength={3000} rows={2} onChange={(value) => updateDraft({ priorities: value })} />
+                <JournalTextArea label="Work completed" value={draft.accomplishments} maxLength={5000} rows={3} onChange={(value) => updateDraft({ accomplishments: value })} />
+                <JournalTextArea label="Learning and knowledge gained" value={draft.learning} maxLength={5000} rows={3} onChange={(value) => updateDraft({ learning: value })} />
+                <JournalTextArea label="Challenges" value={draft.challenges} maxLength={5000} rows={2} onChange={(value) => updateDraft({ challenges: value })} />
+                <JournalTextArea label="Solutions or support needed" value={draft.solutions} maxLength={5000} rows={2} onChange={(value) => updateDraft({ solutions: value })} />
+                <JournalTextArea label="Achievements and contributions" value={draft.achievements} maxLength={5000} rows={2} onChange={(value) => updateDraft({ achievements: value })} />
+                <JournalTextArea label="Reflection" value={draft.reflection} maxLength={10000} rows={3} onChange={(value) => updateDraft({ reflection: value })} />
+                <JournalTextArea label="Tomorrow’s priorities" value={draft.tomorrowFocus} maxLength={3000} rows={2} onChange={(value) => updateDraft({ tomorrowFocus: value })} />
+              </div>
+            </details>
+            <label className="journal-tags-field">Tags
+              <input value={tagInput} maxLength={400} placeholder="Add a few tags, separated by commas" onChange={(event) => {
+                const value = event.target.value;
+                setTagInput(value);
+                updateDraft({ tags: [...new Set(value.split(",").map((tag) => tag.trim()).filter(Boolean))].slice(0, 20) });
+              }} />
+              <span>Optional · separate tags with commas</span>
+            </label>
+            <details className="journal-disclosure">
+              <summary>Connect this day <span>Link tasks, skills, goals or events</span></summary>
+              <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                <JournalMultiSelect label="Tasks" name="journal-tasks" values={draft.relatedTaskIds} options={tasks} onChange={(values) => updateDraft({ relatedTaskIds: values })} />
+                <JournalMultiSelect label="Skills" name="journal-skills" values={draft.relatedSkillIds} options={skills.map(({ id, name }) => ({ id, title: name }))} onChange={(values) => updateDraft({ relatedSkillIds: values })} />
+                <JournalMultiSelect label="Goals" name="journal-goals" values={draft.relatedGoalIds} options={goals.map(({ id, title }) => ({ id, title }))} onChange={(values) => updateDraft({ relatedGoalIds: values })} />
+                <JournalMultiSelect label="Events" name="journal-events" values={draft.relatedEventIds} options={events.map(({ id, title, date }) => ({ id, title: `${title} · ${formatDate(date)}` }))} onChange={(values) => updateDraft({ relatedEventIds: values })} />
+              </div>
+            </details>
+            <div className="journal-editor__footer">
+              <div className={`journal-save-state ${saveState === "error" ? "is-error" : ""}`} aria-live="polite">
+                <span aria-hidden="true" />{statusText}
+              </div>
+              <div className="journal-editor__buttons">
+              {log && <button className="journal-delete-button" type="button" disabled={deleting || saving || dirty || !online} onClick={() => void removeEntry()}>{deleting ? "Removing…" : "Delete"}</button>}
+              <button className="journal-publish-button" type="button" disabled={saving || draft.status === "published" || !online} onClick={() => {
+                updateDraft({ status: "published" });
+                window.setTimeout(() => void persistRef.current("published"), 0);
+              }}>Publish entry</button>
+              <button className="journal-save-button" type="submit" disabled={saving || !dirty || !online}>
+                <Check size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save now"}
+              </button>
+              </div>
+            </div>
+          </form>
+          <p className="journal-private-note">A private space for your reflection. Please avoid confidential company, customer, or personal information.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function JournalTextArea({ label, value, maxLength, rows, onChange }: { label: string; value: string; maxLength: number; rows: number; onChange: (value: string) => void }) {
+  return <label className="grid gap-1.5 text-sm font-medium text-slate-700">{label}<textarea className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" value={value} maxLength={maxLength} rows={rows} onChange={(event) => onChange(event.target.value)} /></label>;
+}
+
+function JournalMultiSelect({ label, name, values, options, onChange }: { label: string; name: string; values: string[]; options: Array<{ id: string; title: string }>; onChange: (values: string[]) => void }) {
+  return <fieldset className="journal-multi-select">
+    <legend>{label}</legend>
+    {options.length ? (
+      <div className="journal-multi-select__options">
+        {options.map((option) => <label key={option.id}>
+          <input
+            type="checkbox"
+            name={name}
+            value={option.id}
+            checked={values.includes(option.id)}
+            onChange={(event) => onChange(event.target.checked
+              ? [...values, option.id]
+              : values.filter((value) => value !== option.id))}
+          />
+          <span>{option.title}</span>
+        </label>)}
+      </div>
+    ) : <p className="journal-multi-select__empty">No {label.toLocaleLowerCase()} to link yet.</p>}
+    {options.length > 0 && <p className="journal-multi-select__hint">Select any that apply.</p>}
+  </fieldset>;
+}
+
+function JournalHistory({
+  today,
+  history,
+  search,
+  onSearchChange,
+  range,
+  onRangeChange,
+  view,
+  onViewChange,
+  loading,
+  hasNextPage,
+  onNextPage,
+  onDateChange
+}: {
+  today: string;
+  history: DailyLog[];
+  search: string;
+  onSearchChange: (value: string) => void;
+  range: { start: string; end: string };
+  onRangeChange: (range: { start: string; end: string }) => void;
+  view: "timeline" | "list" | "calendar";
+  onViewChange: (view: "timeline" | "list" | "calendar") => void;
+  loading: boolean;
+  hasNextPage: boolean;
+  onNextPage: () => void;
+  onDateChange: (date: string) => void;
+}) {
+  const query = search.trim().toLocaleLowerCase();
+  const invalidRange = Boolean(range.start && range.end && range.start > range.end);
+  const entries = history.filter((entry) => !query || [
+    entry.title, entry.summary, entry.body, entry.accomplishments, entry.learning, entry.reflection, ...entry.tags
+  ].join(" ").toLocaleLowerCase().includes(query)).sort((left, right) => right.businessDate.localeCompare(left.businessDate));
+  const month = isDateOnly(range.start) ? range.start.slice(0, 7) : today.slice(0, 7);
+  const daysInMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  const offset = (new Date(`${month}-01T00:00:00.000Z`).getUTCDay() + 6) % 7;
+
+  function navigateCalendarMonth(delta: number) {
+    const nextMonthDate = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + delta, 1));
+    const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
+    const nextDays = new Date(Date.UTC(nextMonthDate.getUTCFullYear(), nextMonthDate.getUTCMonth() + 1, 0)).getUTCDate();
+    onRangeChange({ start: `${nextMonth}-01`, end: `${nextMonth}-${String(nextDays).padStart(2, "0")}` });
+  }
+
+  return (
+    <section className="journal-history rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="font-display text-lg font-semibold text-navy">Journal history</h2><p className="mt-1 text-xs text-slate-500" aria-live="polite">{history.length} entries loaded · newest first{loading ? " · Updating…" : ""}</p></div>
+        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1" role="group" aria-label="Journal history view">
+          {(["timeline", "list", "calendar"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => onViewChange(item)} className={`min-h-8 rounded-md px-2.5 text-xs font-medium capitalize ${view === item ? "bg-white text-navy shadow-sm" : "text-slate-600"}`}>{item}</button>)}
+        </div>
+      </div>
+      <div className="journal-history__filters">
+        <label className="relative"><span className="sr-only">Search loaded journal entries</span><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} /><input className="min-h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm" value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder="Search loaded entries" /></label>
+        <label className="grid gap-1 text-[11px] font-medium text-slate-500">From<input className="min-h-10 rounded-lg border border-slate-300 px-2 text-sm font-normal text-slate-700" type="date" value={range.start} onChange={(event) => onRangeChange({ ...range, start: event.target.value })} /></label>
+        <label className="grid gap-1 text-[11px] font-medium text-slate-500">To<input className="min-h-10 rounded-lg border border-slate-300 px-2 text-sm font-normal text-slate-700" type="date" value={range.end} onChange={(event) => onRangeChange({ ...range, end: event.target.value })} /></label>
+      </div>
+      {invalidRange && <p className="journal-history__range-error" role="alert">The start date must be on or before the end date.</p>}
+      {!invalidRange && (view === "calendar" ? (
+        <div className="mt-5">
+          <div className="journal-history__calendar-heading">
+            <p>{new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00.000Z`))}</p>
+            <div role="group" aria-label="Calendar month navigation">
+              <button type="button" aria-label="Previous month" onClick={() => navigateCalendarMonth(-1)}><ArrowLeft size={14} aria-hidden="true" /></button>
+              <button type="button" aria-label="Next month" onClick={() => navigateCalendarMonth(1)}><ArrowRight size={14} aria-hidden="true" /></button>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((day) => <span className="py-2 text-[10px] font-semibold text-slate-500" aria-label={day} key={day}>{day.slice(0, 1)}</span>)}
+            {Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}
+            {Array.from({ length: daysInMonth }, (_, index) => {
+              const date = `${month}-${String(index + 1).padStart(2, "0")}`;
+              const hasEntry = history.some((entry) => entry.businessDate === date);
+              return <button key={date} type="button" aria-label={`${date}${date === today ? ", selected" : ""}${hasEntry ? ", journal entry" : ""}`} aria-pressed={date === today} onClick={() => onDateChange(date)} className={`min-h-10 rounded-lg text-xs ${date === today ? "journal-history__calendar-day--selected" : hasEntry ? "bg-blue-100 font-semibold text-blue-950" : "text-slate-600 hover:bg-slate-100"}`}>{index + 1}{hasEntry && <span className="mx-auto mt-0.5 block size-1 rounded-full bg-blue-700" />}</button>;
+            })}
+          </div>
+        </div>
+      ) : entries.length ? (
+        <ol className={`mt-4 ${view === "timeline" ? "space-y-3 border-l border-slate-200 pl-4" : "divide-y divide-slate-100"}`}>
+          {entries.map((entry) => <li key={entry.businessDate} className={view === "timeline" ? "relative" : "py-3"}>
+            {view === "timeline" && <span className="absolute -left-[21px] top-4 size-2 rounded-full bg-blue-700 ring-4 ring-white" />}
+            <button type="button" onClick={() => onDateChange(entry.businessDate)} className="w-full rounded-lg px-3 py-3 text-left hover:bg-slate-50">
+              <span className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-navy">{entry.title || formatDate(entry.businessDate)}</strong><span className="text-xs text-slate-500">{formatDate(entry.businessDate)} · {entry.status}</span></span>
+              <span className="mt-1 block line-clamp-2 text-xs leading-5 text-slate-600">{entry.summary || entry.accomplishments || entry.body || entry.learning || "No preview text in this entry."}</span>
+              {entry.tags.length > 0 && <span className="mt-2 flex flex-wrap gap-1">{entry.tags.map((tag) => <span key={tag} className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">{tag}</span>)}</span>}
+            </button>
+          </li>)}
+        </ol>
+      ) : (
+        <>
+          <EmptyState
+            compact
+            eyebrow="Your writing, over time"
+            title={query ? "No entries match your search" : history.length ? "No entries in this range" : "No entries yet"}
+            text={query ? "Clear the search or try different words." : history.length ? "Try a different date range." : "Your journal entries will appear here after you write and save one."}
+            icon={<BookOpen size={18} aria-hidden="true" />}
+          />
+          {query && <button className="journal-history__empty-action" type="button" onClick={() => onSearchChange("")}>Clear search</button>}
+          {!query && history.length === 0 && <a className="journal-history__empty-action" href="#journal-editor">Write an entry <ArrowRight size={14} aria-hidden="true" /></a>}
+        </>
+      ))}
+      {!invalidRange && hasNextPage && <button className="mt-4 min-h-10 w-full rounded-lg border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60" type="button" disabled={loading} onClick={onNextPage}>{loading ? "Loading…" : "Load more entries"}</button>}
+    </section>
   );
 }
 
@@ -2493,27 +3842,48 @@ function AttendanceContent({
   timezone,
   days,
   sessions,
+  scheduledWeekdays,
+  scheduleSnapshots,
+  exceptions,
   saving,
   onToggle,
   onToggleBreak,
-  onSaveDay
+  onSaveDay,
+  onCorrectSession,
+  onAddManualSession
 }: {
   today: string;
   timezone: string;
-  days: Array<{ businessDate: string; dayType: AttendanceDayType; activeSessionId: string | null; note: string; leaveType: string }>;
+  days: Array<{ businessDate: string; dayType: AttendanceDayType; activeSessionId: string | null; note: string; leaveType: string; overtimeStatus?: AttendanceDay["overtimeStatus"]; overtimeMinutes?: number; leaveStatus?: AttendanceDay["leaveStatus"]; compensationStatus?: AttendanceDay["compensationStatus"] }>;
+  scheduledWeekdays: number[];
+  scheduleSnapshots: ScheduleSnapshot[];
+  exceptions: ScheduleException[];
   sessions: Array<{
     id: string;
     checkInAt: { toDate: () => Date };
     checkOutAt: { toDate: () => Date } | null;
     activeBreakId: string | null;
     breaks: Array<{ id: string; startAt: { toDate: () => Date }; endAt: { toDate: () => Date } | null }>;
+    correctionReason?: string;
   }>;
   saving: boolean;
   onToggle: () => void;
   onToggleBreak: (sessionId: string, activeBreakId: string | null) => void;
   onSaveDay: (event: FormEvent<HTMLFormElement>) => void;
+  onCorrectSession: (sessionId: string, checkInTime: string, checkOutTime: string, reason: string) => void;
+  onAddManualSession: (checkInTime: string, checkOutTime: string, reason: string) => void;
 }) {
   const todayRecord = days.find((day) => day.businessDate === today);
+  const scheduledDayType = resolveScheduledDayType(
+    today,
+    { scheduledWeekdays },
+    scheduleSnapshots,
+    exceptions
+  );
+  const effectiveDayType = todayRecord?.dayType ?? scheduledDayType;
+  const isNonWorkingDay = effectiveDayType !== "work";
+  const [correctionSessionId, setCorrectionSessionId] = useState<string | null>(null);
+  const [manualSessionOpen, setManualSessionOpen] = useState(false);
   const active = Boolean(todayRecord?.activeSessionId);
   const activeSession = sessions.find((session) => session.id === todayRecord?.activeSessionId);
   const onBreak = Boolean(activeSession?.activeBreakId);
@@ -2529,16 +3899,24 @@ function AttendanceContent({
   const workMinutes = Math.max(0, shiftMinutes - breakMinutes);
   return (
     <div className="mt-7 grid items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="attendance-session-panel rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.1em] text-blue-800">TODAY · {formatDate(today)}</p>
-            <h2 className="mt-1 font-display text-xl font-semibold text-navy">{active ? "You’re checked in" : "Record a work session"}</h2>
+            <h2 className="mt-1 font-display text-xl font-semibold text-navy">
+              {active ? "You’re checked in" : isNonWorkingDay ? "No work session expected" : "Record a work session"}
+            </h2>
             <p className="mt-1 text-sm text-slate-600">Times use {timezone}. Overnight sessions belong to their check-in date.</p>
           </div>
-          <button className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold disabled:opacity-60 ${active ? "border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100" : "bg-accent-action text-accent-contrast hover:bg-accent-action-hover"}`} type="button" disabled={saving || onBreak} onClick={onToggle}>
-            {active ? <><Check size={16} aria-hidden="true" /> {onBreak ? "End break first" : "Check out"}</> : <><Clock3 size={16} aria-hidden="true" /> Check in</>}
-          </button>
+          {isNonWorkingDay && !active ? (
+            <span className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-600">
+              {effectiveDayType === "leave" ? "Leave" : effectiveDayType === "holiday" ? "Holiday" : "No check-in needed"}
+            </span>
+          ) : (
+            <button className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold disabled:opacity-60 ${active ? "border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100" : "bg-accent-action text-accent-contrast hover:bg-accent-action-hover"}`} type="button" disabled={saving || onBreak} onClick={onToggle}>
+              {active ? <><Check size={16} aria-hidden="true" /> {onBreak ? "End break first" : "Check out"}</> : <><Clock3 size={16} aria-hidden="true" /> Check in</>}
+            </button>
+          )}
         </div>
         <p className="mt-5 rounded-lg bg-blue-50 px-3 py-2.5 text-xs leading-5 text-blue-900">This is a personal record, not an employer-verified timesheet. Activity intervals are tracked separately.</p>
         <div className="mt-5 grid grid-cols-2 gap-3">
@@ -2546,30 +3924,107 @@ function AttendanceContent({
           <MetricCard label="Break time" value={sessions.length ? formatDuration(breakMinutes) : "—"} note="From saved break intervals" icon={<Clock3 size={16} />} />
         </div>
         <div className="mt-5 border-t border-slate-100 pt-4">
-          <h3 className="text-sm font-semibold text-navy">Today’s sessions</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-navy">Today’s sessions</h3>
+            <button className="text-xs font-semibold text-blue-700 underline underline-offset-2" type="button" onClick={() => setManualSessionOpen((open) => !open)}>Add missing session</button>
+          </div>
           {sessions.length === 0 ? (
             <EmptyState
+              className="attendance-session-empty"
               compact
-              eyebrow="Today is a blank page"
-              title="Your first session will appear here"
-              text="Check in when you begin. Your session and any breaks will be listed here."
+              eyebrow={isNonWorkingDay ? "No attendance expected" : "Today is a blank page"}
+              title={isNonWorkingDay ? "This day is outside your schedule" : "Your first session will appear here"}
+              text={isNonWorkingDay ? "Save leave or a non-working day record if needed. No check-in is required." : "Check in when you begin. Your session and any breaks will be listed here."}
               icon={<Clock3 size={18} aria-hidden="true" />}
             />
           ) : (
             <ul className="mt-3 grid gap-2">
               {sessions.map((session) => <li key={session.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 text-xs">
-                <span>{formatTime(session.checkInAt.toDate(), timezone)} – {session.checkOutAt ? formatTime(session.checkOutAt.toDate(), timezone) : "In progress"}<span className="mt-1 block text-[10px] text-slate-500">{session.breaks.length} breaks recorded</span></span>
+                <span>{formatTime(session.checkInAt.toDate(), timezone)} – {session.checkOutAt ? formatTime(session.checkOutAt.toDate(), timezone) : "In progress"}<span className="mt-1 block text-xs text-slate-500">{session.breaks.length} breaks recorded{session.correctionReason ? " · corrected" : ""}</span></span>
                 {!session.checkOutAt ? (
                   <div className="flex shrink-0 gap-2">
-                    <button className="rounded-md border border-slate-300 px-2 py-1 text-[10px] font-semibold text-slate-700 disabled:opacity-50" type="button" disabled={saving} onClick={() => onToggleBreak(session.id, session.activeBreakId)}>
+                    <button className="inline-flex min-h-11 items-center rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50" type="button" disabled={saving} onClick={() => onToggleBreak(session.id, session.activeBreakId)}>
                       {session.activeBreakId ? "End break" : "Start break"}
                     </button>
                     <span className="self-center text-slate-500">{session.activeBreakId ? "On break" : "Active"}</span>
                   </div>
-                ) : <span className="text-slate-500">Completed</span>}
+                ) : <div className="flex shrink-0 flex-col items-end gap-1"><span className="text-slate-500">Completed</span><button className="text-xs font-semibold text-blue-700 underline underline-offset-2" type="button" onClick={() => setCorrectionSessionId(session.id)}>Correct times</button></div>}
               </li>)}
             </ul>
           )}
+          {manualSessionOpen && (
+            <form
+              className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-white p-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                onAddManualSession(
+                  String(data.get("manualCheckInTime") ?? ""),
+                  String(data.get("manualCheckOutTime") ?? ""),
+                  String(data.get("manualReason") ?? "")
+                );
+                setManualSessionOpen(false);
+              }}
+            >
+              <h3 className="text-sm font-semibold text-navy">Add missing work session</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="grid gap-1 text-xs font-medium text-slate-700">Check-in
+                  <input className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm" name="manualCheckInTime" type="time" required />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-slate-700">Check-out
+                  <input className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm" name="manualCheckOutTime" type="time" />
+                </label>
+              </div>
+              <label className="grid gap-1 text-xs font-medium text-slate-700">Reason
+                <textarea className="min-h-16 rounded-lg border border-slate-300 px-3 py-2 text-sm" name="manualReason" maxLength={500} required />
+              </label>
+              <div className="flex justify-end gap-2">
+                <button className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700" type="button" onClick={() => setManualSessionOpen(false)}>Cancel</button>
+                <button className="min-h-10 rounded-lg bg-accent-action px-3 text-xs font-semibold text-accent-contrast" type="submit" disabled={saving}>Add session</button>
+              </div>
+            </form>
+          )}
+          {correctionSessionId && (() => {
+            const correctionSession = sessions.find((session) => session.id === correctionSessionId);
+            if (!correctionSession) return null;
+            const checkInDefault = formatTimeInput(correctionSession.checkInAt.toDate(), timezone);
+            const checkOutDefault = correctionSession.checkOutAt
+              ? formatTimeInput(correctionSession.checkOutAt.toDate(), timezone)
+              : "";
+            return (
+              <form
+                className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-white p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  onCorrectSession(
+                    correctionSessionId,
+                    String(data.get("checkInTime") ?? ""),
+                    String(data.get("checkOutTime") ?? ""),
+                    String(data.get("reason") ?? "")
+                  );
+                  setCorrectionSessionId(null);
+                }}
+              >
+                <h3 className="text-sm font-semibold text-navy">Correct attendance times</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="grid gap-1 text-xs font-medium text-slate-700">Check-in
+                    <input className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm" name="checkInTime" type="time" defaultValue={checkInDefault.length === 5 ? checkInDefault : ""} required />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-slate-700">Check-out
+                    <input className="min-h-10 rounded-lg border border-slate-300 px-3 text-sm" name="checkOutTime" type="time" defaultValue={checkOutDefault.length === 5 ? checkOutDefault : ""} />
+                  </label>
+                </div>
+                <label className="grid gap-1 text-xs font-medium text-slate-700">Correction reason
+                  <textarea className="min-h-16 rounded-lg border border-slate-300 px-3 py-2 text-sm" name="reason" maxLength={500} required />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700" type="button" onClick={() => setCorrectionSessionId(null)}>Cancel</button>
+                  <button className="min-h-10 rounded-lg bg-accent-action px-3 text-xs font-semibold text-accent-contrast" type="submit" disabled={saving}>Save correction</button>
+                </div>
+              </form>
+            );
+          })()}
         </div>
       </section>
 
@@ -2579,11 +4034,21 @@ function AttendanceContent({
           <p className="mt-1 text-xs text-slate-500">Record leave or a non-working day without inventing attendance.</p>
           <form className="mt-4 grid gap-3" onSubmit={onSaveDay}>
             <label className="grid gap-1.5 text-xs font-medium text-slate-700">Day type
-              <select className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="dayType" defaultValue={todayRecord?.dayType ?? "work"}>
+              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="dayType" defaultValue={effectiveDayType}>
                 <option value="work">Work day</option><option value="leave">Leave</option><option value="holiday">Holiday</option><option value="absence">Absence</option><option value="nonWorkingDay">Non-working day</option>
-              </select>
+              </AppSelect>
             </label>
             <Field label="Leave type (optional)" name="leaveType" maxLength={80} defaultValue={todayRecord?.leaveType ?? ""} />
+            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Leave status
+              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="leaveStatus" defaultValue={todayRecord?.leaveStatus ?? "none"}><option value="none">Not applicable</option><option value="requested">Requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option></AppSelect>
+            </label>
+            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Overtime status
+              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="overtimeStatus" defaultValue={todayRecord?.overtimeStatus ?? "none"}><option value="none">No overtime</option><option value="voluntary">Voluntary</option><option value="supervisorRequested">Supervisor requested</option><option value="approved">Approved</option><option value="unapproved">Not approved</option><option value="compensated">Compensated</option></AppSelect>
+            </label>
+            <Field label="Overtime minutes (optional)" name="overtimeMinutes" type="number" min="0" max="1440" defaultValue={todayRecord?.overtimeMinutes?.toString() ?? ""} />
+            <label className="grid gap-1.5 text-xs font-medium text-slate-700">Compensation
+              <AppSelect className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" name="compensationStatus" defaultValue={todayRecord?.compensationStatus ?? "none"}><option value="none">Not applicable</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="paid">Paid</option></AppSelect>
+            </label>
             <label className="grid gap-1.5 text-xs font-medium text-slate-700">Note
               <textarea className="min-h-16 rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" name="note" maxLength={1000} defaultValue={todayRecord?.note ?? ""} />
             </label>
@@ -2616,34 +4081,52 @@ function AttendanceContent({
   );
 }
 
-function ActivityList({ activities, timezone, onDelete }: { activities: Activity[]; timezone: string; onDelete: (id: string) => void }) {
+function ActivityList({
+  activities,
+  tasks,
+  timezone,
+  onEdit,
+  onDelete
+}: {
+  activities: Activity[];
+  tasks: Array<{ id: string; title: string }>;
+  timezone: string;
+  onEdit: (activity: Activity) => void;
+  onDelete: (id: string) => void;
+}) {
+  const chronologicalActivities = activities.slice().sort((first, second) =>
+    first.startAt.toMillis() - second.startAt.toMillis());
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="activity-list-title">
-      <h2 id="activity-list-title" className="font-display text-base font-semibold text-navy">Today’s activities</h2>
+    <section className="journal-activity-list" aria-labelledby="activity-list-title">
+      <h2 id="activity-list-title" className="font-display text-base font-semibold text-navy">Activities for this day</h2>
       {activities.length === 0 ? (
         <EmptyState
           compact
           eyebrow="A moment worth noting"
-          title="No activities for today yet"
-          text="Add one in the form beside this list. Even a short work block is a useful start."
+          title="No activities for this day yet"
+          text="Capture a focused work block to connect your time with this journal day."
           icon={<Clock3 size={18} aria-hidden="true" />}
           action={<a className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold text-blue-800 transition hover:bg-blue-50" href="#activity-title">Add an activity <ArrowRight size={13} aria-hidden="true" /></a>}
         />
       ) : (
-        <ul className="mt-4 grid gap-3">
-          {activities.map((activity) => (
-            <li key={activity.id} className="rounded-xl border border-slate-200 p-3">
-              <div className="flex items-start justify-between gap-3">
+        <ol className="journal-activity-timeline">
+          {chronologicalActivities.map((activity) => (
+            <li key={activity.id} className="py-3 first:pt-0 last:pb-0">
+              <div className="journal-activity-timeline__item">
                 <div className="min-w-0">
                   <h3 className="text-sm font-semibold text-navy">{activity.title}</h3>
-                  <p className="mt-1 text-[11px] capitalize text-slate-500">{activity.category} · {formatTime(activity.startAt.toDate(), timezone)}–{formatTime(activity.endAt.toDate(), timezone)} · {formatDuration((activity.endAt.toMillis() - activity.startAt.toMillis()) / 60_000)}</p>
+                  <p className="mt-1 text-[11px] capitalize text-slate-500">{categoryLabel(activity.category)} · {formatTime(activity.startAt.toDate(), timezone)}–{formatTime(activity.endAt.toDate(), timezone)} · {formatDuration((activity.endAt.toMillis() - activity.startAt.toMillis()) / 60_000)}</p>
+                  {activity.taskId && <p className="journal-activity-task">Task · {tasks.find((task) => task.id === activity.taskId)?.title ?? "Linked task"}</p>}
                   {activity.description && <p className="mt-2 text-xs leading-5 text-slate-600">{activity.description}</p>}
                 </div>
-                <button className="shrink-0 rounded-md px-2 py-1 text-[11px] font-medium text-rose-800 hover:bg-rose-50" type="button" onClick={() => onDelete(activity.id)}>Remove</button>
+                <div className="journal-activity-actions">
+                  <button type="button" aria-label={`Edit ${activity.title}`} onClick={() => onEdit(activity)}>Edit</button>
+                  <button type="button" aria-label={`Delete ${activity.title}`} onClick={() => onDelete(activity.id)}>Delete</button>
+                </div>
               </div>
             </li>
           ))}
-        </ul>
+        </ol>
       )}
     </section>
   );
@@ -2660,7 +4143,7 @@ function DeletedActivityList({
 }) {
   if (activities.length === 0) return null;
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="removed-activities-title">
+    <section className="journal-deleted-activities" aria-labelledby="removed-activities-title">
       <h2 id="removed-activities-title" className="font-display text-base font-semibold text-navy">Recently removed activities</h2>
       <p className="mt-1 text-xs text-slate-500">Removed entries stay in your account until you restore them.</p>
       <ul className="mt-3 grid gap-2">
@@ -2692,7 +4175,8 @@ function EmptyState({
   text,
   icon,
   action,
-  compact = false
+  compact = false,
+  className = ""
 }: {
   eyebrow: string;
   title: string;
@@ -2700,21 +4184,22 @@ function EmptyState({
   icon: React.ReactNode;
   action?: React.ReactNode;
   compact?: boolean;
+  className?: string;
 }) {
   return (
-    <div className={`relative isolate overflow-hidden text-center ${compact ? "rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/70 px-4 py-6" : "px-5 py-10 sm:px-8 sm:py-12"}`}>
+    <div className={`relative isolate overflow-hidden text-center ${compact ? "rounded-xl bg-slate-50 px-4 py-6" : "px-5 py-10 sm:px-8 sm:py-12"} ${className}`}>
       {!compact && <span className="absolute -right-6 -top-8 -z-10 size-28 rounded-full bg-blue-100/50 blur-2xl" aria-hidden="true" />}
       <span className={`mx-auto inline-flex items-center justify-center rounded-2xl bg-blue-100 text-blue-800 shadow-sm shadow-blue-900/5 ${compact ? "size-10 rounded-xl" : "size-12"}`} aria-hidden="true">
         {icon}
       </span>
-      <p className={`font-bold uppercase tracking-[0.14em] text-blue-800 ${compact ? "mt-3 text-[9px]" : "mt-4 text-[10px]"}`}>{eyebrow}</p>
+      <p className={`page-eyebrow ${compact ? "mt-3" : "mt-4"}`}>{eyebrow}</p>
       <h3 className={`mt-1 font-display font-semibold text-navy ${compact ? "text-sm" : "text-base"}`}>{title}</h3>
-      <p className={`mx-auto mt-1.5 max-w-sm leading-5 text-slate-600 ${compact ? "text-[11px]" : "text-xs"}`}>{text}</p>
+      <p className={`mx-auto mt-1.5 max-w-sm text-xs leading-5 text-slate-600`}>{text}</p>
       {action && <div className="mt-4">{action}</div>}
       {!compact && (
         <div className="mx-auto mt-6 flex max-w-48 items-center justify-center gap-2" aria-hidden="true">
           <span className="h-1.5 flex-1 rounded-full bg-blue-200/80" />
-          <span className="size-2 rounded-full bg-teal-300" />
+          <span className="size-2 rounded-full bg-slate-500" />
           <span className="h-1.5 flex-1 rounded-full bg-slate-200" />
         </div>
       )}
@@ -2741,7 +4226,10 @@ function EmptyInternship({
     dashboard: "See your activity, journal, tasks, and attendance at a glance.",
     journal: "Capture what you worked on and what you learned today.",
     tasks: "Plan your priorities and keep deadlines in one place.",
-    attendance: "Record check-ins, breaks, and your working hours."
+    goals: "Set outcomes and break them into manageable milestones.",
+    attendance: "Record check-ins, breaks, and your working hours.",
+    calendar: "See deadlines, workdays, milestones, and events together.",
+    skills: "Track your learning, self-assess skills, and connect them to practical evidence."
   };
   const title = internshipReadyToStart
     ? `Start ${internshipReadyToStart.company} to unlock ${navigation.find((item) => item.id === section)?.label.toLowerCase()}`
@@ -2755,19 +4243,19 @@ function EmptyInternship({
       : `Productivity records belong to an active internship. Create and start one to ${sectionGuidance[section].toLowerCase()}`;
 
   return (
-    <section className="relative isolate grid gap-8 overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-white via-blue-50/70 to-teal-50/70 p-6 shadow-sm sm:p-9 lg:grid-cols-[1.1fr_0.9fr] lg:items-center" aria-labelledby="internship-prerequisite-title">
-      <span className="absolute -right-10 -top-14 -z-10 size-52 rounded-full bg-blue-100/60 blur-3xl" aria-hidden="true" />
+    <section className="relative isolate grid gap-8 overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-9 lg:grid-cols-[1.1fr_0.9fr] lg:items-center" aria-labelledby="internship-prerequisite-title">
+      <span className="absolute -right-10 -top-14 -z-10 size-52 rounded-full bg-slate-100/60 blur-3xl" aria-hidden="true" />
       <div className="max-w-xl">
         <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-white text-blue-800 shadow-sm ring-1 ring-blue-100">
           {internshipReadyToStart ? <BriefcaseBusiness size={21} aria-hidden="true" /> : <Sparkles size={21} aria-hidden="true" />}
         </span>
-        <p className="mt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-blue-800">
+        <p className="page-eyebrow mt-5">
           {internshipReadyToStart ? "Ready when you are" : hasInternships ? "Your next step" : "A workspace for your progress"}
         </p>
-        <h1 id="internship-prerequisite-title" className="mt-1 max-w-2xl font-display text-2xl font-semibold tracking-tight text-navy sm:text-3xl">
+        <h1 id="internship-prerequisite-title" className="page-title mt-1 max-w-2xl text-navy">
           {title}
         </h1>
-        <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">{description}</p>
+        <p className="page-description mt-2">{description}</p>
         {error && <p className="mt-4 max-w-xl rounded-lg bg-rose-50 px-4 py-3 text-left text-sm text-rose-900" role="alert">{error}</p>}
         <div className="mt-5 flex flex-wrap items-center gap-3">
           {internshipReadyToStart ? (
@@ -2796,18 +4284,18 @@ function EmptyInternship({
         <p className="mt-4 text-xs text-slate-500">Saved internship details and history stay available under My Internship.</p>
       </div>
       <div className="relative mx-auto grid w-full max-w-sm gap-3 rounded-2xl border border-white/80 bg-white/70 p-4 shadow-sm backdrop-blur-sm sm:grid-cols-3 lg:grid-cols-1" aria-label="What you can do in your workspace">
-        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 sm:col-span-3 lg:col-span-1">When your workspace is ready</p>
+        <p className="page-eyebrow sm:col-span-3 lg:col-span-1">When your workspace is ready</p>
         <div className="flex items-center gap-3 rounded-xl bg-white/80 p-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-800"><BookOpen size={16} aria-hidden="true" /></span>
           <span><span className="block text-xs font-semibold text-navy">Capture the day</span><span className="mt-0.5 block text-[10px] text-slate-500">Journal and activities</span></span>
         </div>
         <div className="flex items-center gap-3 rounded-xl bg-white/80 p-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-800"><ListTodo size={16} aria-hidden="true" /></span>
-          <span><span className="block text-xs font-semibold text-navy">Keep work moving</span><span className="mt-0.5 block text-[10px] text-slate-500">Tasks and next steps</span></span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-800"><ListTodo size={16} aria-hidden="true" /></span>
+          <span><span className="block text-xs font-semibold text-navy">Keep work moving</span><span className="mt-0.5 block text-xs text-slate-500">Tasks and next steps</span></span>
         </div>
         <div className="flex items-center gap-3 rounded-xl bg-white/80 p-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-800"><CalendarDays size={16} aria-hidden="true" /></span>
-          <span><span className="block text-xs font-semibold text-navy">Notice your progress</span><span className="mt-0.5 block text-[10px] text-slate-500">Attendance and real trends</span></span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-800"><CalendarDays size={16} aria-hidden="true" /></span>
+          <span><span className="block text-xs font-semibold text-navy">Notice your progress</span><span className="mt-0.5 block text-xs text-slate-500">Attendance and real trends</span></span>
         </div>
       </div>
     </section>
@@ -2840,8 +4328,102 @@ function Field({
   return <label className="grid gap-1.5 text-xs font-medium text-slate-700">{label}<input className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name={name} type={type} defaultValue={defaultValue} {...attributes} /></label>;
 }
 
-function TextAreaField({ label, name, defaultValue, maxLength, rows }: { label: string; name: string; defaultValue: string; maxLength: number; rows: number }) {
-  return <label className="grid gap-1.5 text-sm font-medium text-slate-700">{label}<textarea className="min-h-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" name={name} defaultValue={defaultValue} maxLength={maxLength} rows={rows} /></label>;
+function emptyDailyLog(businessDate: string, timezone: string, revision = 0): DailyLog {
+  return {
+    businessDate,
+    timezone,
+    title: "",
+    summary: "",
+    body: "",
+    priorities: "",
+    accomplishments: "",
+    learning: "",
+    challenges: "",
+    solutions: "",
+    reflection: "",
+    achievements: "",
+    tomorrowFocus: "",
+    tags: [],
+    relatedTaskIds: [],
+    relatedSkillIds: [],
+    relatedGoalIds: [],
+    relatedEventIds: [],
+    status: "draft",
+    recordedAt: null,
+    submittedAt: null,
+    isLate: false,
+    editCount: 0,
+    revision
+  };
+}
+
+function loadJournalRecovery(
+  key: string,
+  log: DailyLog | null,
+  businessDate: string,
+  timezone: string
+): { draft: DailyLog; recovered: boolean; staleDraft: DailyLog | null; storageError: string } {
+  const current = log ?? emptyDailyLog(businessDate, timezone);
+  try {
+    const stored = window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key);
+    if (!stored) return { draft: current, recovered: false, staleDraft: null, storageError: "" };
+    const parsed: unknown = JSON.parse(stored);
+    if (!isStoredJournalDraft(parsed) || parsed.businessDate !== businessDate) {
+      return { draft: current, recovered: false, staleDraft: null, storageError: "" };
+    }
+    if (parsed.revision === current.revision) {
+      return { draft: { ...current, ...parsed, timezone }, recovered: true, staleDraft: null, storageError: "" };
+    }
+    return { draft: current, recovered: false, staleDraft: { ...current, ...parsed, timezone }, storageError: "" };
+  } catch (reason) {
+    return {
+      draft: current,
+      recovered: false,
+      staleDraft: null,
+      storageError: readableError(reason, "Local journal recovery could not be read.")
+    };
+  }
+}
+
+function isStoredJournalDraft(value: unknown): value is DailyLog {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  const stringLimits: Record<string, number> = {
+    businessDate: 10,
+    timezone: 100,
+    title: 160,
+    summary: 2000,
+    body: 20000,
+    priorities: 3000,
+    accomplishments: 5000,
+    learning: 5000,
+    challenges: 5000,
+    solutions: 5000,
+    reflection: 10000,
+    achievements: 5000,
+    tomorrowFocus: 3000
+  };
+  const listLimits: Record<string, { count: number; length: number }> = {
+    tags: { count: 20, length: 40 },
+    relatedTaskIds: { count: 50, length: 128 },
+    relatedSkillIds: { count: 50, length: 128 },
+    relatedGoalIds: { count: 50, length: 128 },
+    relatedEventIds: { count: 50, length: 128 }
+  };
+  return Object.entries(stringLimits).every(([key, maximum]) =>
+    typeof record[key] === "string" && record[key].length <= maximum)
+    && Object.entries(listLimits).every(([key, limits]) =>
+      Array.isArray(record[key])
+      && record[key].length <= limits.count
+      && (record[key] as unknown[]).every((item) => typeof item === "string" && item.length <= limits.length))
+    && Number.isInteger(record.revision)
+    && Number(record.revision) >= 0
+    && isDateOnly(String(record.businessDate))
+    && (record.status === "draft" || record.status === "published");
+}
+
+function journalFingerprint(log: DailyLog): string {
+  return JSON.stringify({ ...log, revision: 0 });
 }
 
 function readableError(reason: unknown, fallback: string): string {
@@ -2853,7 +4435,7 @@ function isActivityCategory(value: string): value is ActivityCategory {
 }
 
 function isTaskPriority(value: string): value is TaskPriority {
-  return value === "low" || value === "medium" || value === "high";
+  return value === "low" || value === "medium" || value === "high" || value === "urgent";
 }
 
 function isTaskSource(value: string): value is TaskSource {
@@ -2861,7 +4443,8 @@ function isTaskSource(value: string): value is TaskSource {
 }
 
 function isTaskStatus(value: string): value is TaskStatus {
-  return value === "todo" || value === "inProgress" || value === "review" || value === "done" || value === "cancelled";
+  return value === "todo" || value === "inProgress" || value === "blocked"
+    || value === "review" || value === "done" || value === "cancelled";
 }
 
 function isAttendanceDayType(value: string): value is AttendanceDayType {
@@ -2888,17 +4471,6 @@ function daysBetween(startDate: string, endDate: string): number {
   const start = new Date(`${startDate}T00:00:00.000Z`).getTime();
   const end = new Date(`${endDate}T00:00:00.000Z`).getTime();
   return Math.max(0, Math.round((end - start) / 86_400_000));
-}
-
-function getScheduledDayCount(startDate: string, endDate: string, scheduledWeekdays: number[]): number {
-  if (!startDate || !endDate || endDate < startDate) return 0;
-  let count = 0;
-  for (let index = 0; index <= daysBetween(startDate, endDate); index += 1) {
-    const date = shiftDate(startDate, index);
-    const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-    if (scheduledWeekdays.includes(weekday)) count += 1;
-  }
-  return count;
 }
 
 function getDayPart(timezone: string): "morning" | "afternoon" | "evening" {
@@ -2937,6 +4509,17 @@ function formatTime(date: Date, timezone: string): string {
   return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(date);
 }
 
+function formatTimeInput(date: Date, timezone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const values = new Map(parts.map((part) => [part.type, part.value]));
+  return `${values.get("hour") ?? "00"}:${values.get("minute") ?? "00"}`;
+}
+
 function formatWeekday(date: string): string {
   return new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" })
     .format(new Date(`${date}T00:00:00.000Z`));
@@ -2952,11 +4535,4 @@ function formatDuration(minutes: number): string {
   const hours = Math.floor(roundedMinutes / 60);
   const remainingMinutes = roundedMinutes % 60;
   return hours > 0 ? `${hours}h ${remainingMinutes}m` : `${remainingMinutes}m`;
-}
-
-function formatLinkedTaskTime(taskId: string, activities: Activity[]): string {
-  const minutes = activities
-    .filter((activity) => activity.taskId === taskId)
-    .reduce((sum, activity) => sum + activity.endAt.toMillis() - activity.startAt.toMillis(), 0) / 60_000;
-  return minutes > 0 ? formatDuration(minutes) : "No linked time";
 }

@@ -6,10 +6,14 @@ const {
   documentReference,
   runTransaction,
   serverTimestamp,
+  collection,
+  getDocs,
   transactionGet,
   transactionSet
 } = vi.hoisted(() => ({
   documentReference: vi.fn((...segments: unknown[]) => segments.slice(1).join("/")),
+  collection: vi.fn((...segments: unknown[]) => segments.slice(1).join("/")),
+  getDocs: vi.fn(),
   runTransaction: vi.fn(),
   serverTimestamp: vi.fn(() => "server-timestamp"),
   transactionGet: vi.fn(),
@@ -17,7 +21,9 @@ const {
 }));
 
 vi.mock("firebase/firestore", () => ({
+  collection,
   doc: documentReference,
+  getDocs,
   runTransaction,
   serverTimestamp
 }));
@@ -27,7 +33,38 @@ afterEach(() => {
 });
 
 describe("legal acceptance records", () => {
-  it("does not gate existing users on drafts that are not effective", async () => {
+  it("requires acceptance of each currently published document", async () => {
+    const firestore = {} as Firestore;
+    getDocs.mockResolvedValue({ docs: [] });
+
+    expect(await hasCurrentLegalAcceptance(firestore, "user-1")).toBe(false);
+    expect(collection).toHaveBeenCalledWith(firestore, "users", "user-1", "legalAcceptances");
+  });
+
+  it("accepts records matching every currently published document version", async () => {
+    getDocs.mockResolvedValue({
+      docs: [
+        {
+          data: () => ({
+            userId: "user-1",
+            documentId: "terms",
+            documentVersion: "0.1.0",
+            consentType: "terms_acceptance",
+            acceptedAt: { toDate: () => new Date("2026-12-05T00:00:00.000Z") }
+          })
+        },
+        {
+          data: () => ({
+            userId: "user-1",
+            documentId: "privacy",
+            documentVersion: "0.1.0",
+            consentType: "privacy_acknowledgement",
+            acceptedAt: { toDate: () => new Date("2026-12-05T00:00:00.000Z") }
+          })
+        }
+      ]
+    });
+
     expect(await hasCurrentLegalAcceptance({} as Firestore, "user-1")).toBe(true);
   });
 

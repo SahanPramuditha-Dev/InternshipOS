@@ -28,6 +28,7 @@ export interface NotificationRecord {
   readAt: Timestamp | null;
   archivedAt: Timestamp | null;
   expiresAt: Timestamp;
+  snoozeUntil?: Timestamp | null;
   relatedEntityType: string;
   relatedEntityId: string;
   actionUrl: string;
@@ -224,6 +225,26 @@ export async function markNotificationRead(
   });
 }
 
+export async function snoozeNotification(
+  firestore: Firestore,
+  uid: string,
+  notificationId: string,
+  snoozeUntil: Date
+): Promise<void> {
+  if (!Number.isFinite(snoozeUntil.getTime()) || snoozeUntil.getTime() <= Date.now()) {
+    throw new Error("Choose a future snooze time.");
+  }
+  const sdk = await import("firebase/firestore");
+  const reference = sdk.doc(firestore, "users", uid, "notifications", notificationId);
+  await sdk.runTransaction(firestore, async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    if (!snapshot.exists() || snapshot.get("archivedAt") !== null) return;
+    transaction.update(reference, {
+      snoozeUntil: sdk.Timestamp.fromDate(snoozeUntil)
+    });
+  });
+}
+
 export async function archiveNotification(
   firestore: Firestore,
   uid: string,
@@ -326,6 +347,7 @@ function parseNotification(snapshot: QueryDocumentSnapshot): NotificationRecord 
     || !isTimestamp(data.createdAt)
     || (data.readAt !== null && !isTimestamp(data.readAt))
     || (data.archivedAt !== null && !isTimestamp(data.archivedAt))
+    || (data.snoozeUntil !== undefined && data.snoozeUntil !== null && !isTimestamp(data.snoozeUntil))
     || !isTimestamp(data.expiresAt)
     || typeof data.relatedEntityType !== "string"
     || typeof data.relatedEntityId !== "string"
@@ -347,6 +369,7 @@ function parseNotification(snapshot: QueryDocumentSnapshot): NotificationRecord 
     readAt: data.readAt,
     archivedAt: data.archivedAt,
     expiresAt: data.expiresAt,
+    snoozeUntil: data.snoozeUntil ?? null,
     relatedEntityType: data.relatedEntityType,
     relatedEntityId: data.relatedEntityId,
     actionUrl: data.actionUrl

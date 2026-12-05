@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { AppSelect } from "../../app/AppSelect";
 import type { Internship } from "../internship/internshipService";
 import {
   filterInternshipHistory,
@@ -80,32 +81,32 @@ export function InternshipHistoryView({
             </label>
             <label>
               <span>Status</span>
-              <select value={status} onChange={(event) => {
+              <AppSelect value={status} onChange={(event) => {
                 const value = event.target.value;
                 if (value === "all" || value === "completed" || value === "archived") setStatus(value);
               }}>
                 <option value="all">Completed and archived</option>
                 <option value="completed">Completed</option>
                 <option value="archived">Archived</option>
-              </select>
+              </AppSelect>
             </label>
             <label>
               <span>Completion year</span>
-              <select value={year} onChange={(event) => setYear(event.target.value)}>
+              <AppSelect value={year} onChange={(event) => setYear(event.target.value)}>
                 <option value="all">All years</option>
                 {years.map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
+              </AppSelect>
             </label>
             <label>
               <span>Sort by</span>
-              <select value={sort} onChange={(event) => {
+              <AppSelect value={sort} onChange={(event) => {
                 const value = event.target.value;
                 if (value === "newest" || value === "oldest" || value === "company") setSort(value);
               }}>
                 <option value="newest">Most recent</option>
                 <option value="oldest">Oldest</option>
                 <option value="company">Company name</option>
-              </select>
+              </AppSelect>
             </label>
           </div>
 
@@ -145,16 +146,30 @@ export function InternshipHistoryView({
             <div className="internship-history__table-scroll">
               <table>
                 <caption className="sr-only">Completed and archived internships</caption>
-                <thead><tr><th scope="col">Company</th><th scope="col">Position</th><th scope="col">Dates</th><th scope="col">Duration</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
+                <thead><tr>
+                  <th scope="col">Company<span className="internship-history__table-mobile"> / position</span></th>
+                  <th className="internship-history__table-position" scope="col">Position</th>
+                  <th scope="col">Dates<span className="internship-history__table-mobile"> / duration</span></th>
+                  <th className="internship-history__table-duration" scope="col">Duration</th>
+                  <th scope="col">Status</th>
+                  <th scope="col"><span className="sr-only">Details</span></th>
+                </tr></thead>
                 <tbody>
                   {filtered.map((internship) => (
                     <tr key={internship.id}>
-                      <td><strong>{internship.company}</strong>{internship.department && <small>{internship.department}</small>}</td>
-                      <td>{internship.position}</td>
-                      <td>{formatDate(internship.startDate)} – {formatDate(internshipHistoryDate(internship))}</td>
-                      <td>{formatDurationDays(internship)}</td>
+                      <td>
+                        <strong>{internship.company}</strong>
+                        {internship.department && <small className="internship-history__table-desktop">{internship.department}</small>}
+                        <small className="internship-history__table-mobile">{internship.position}{internship.department ? ` · ${internship.department}` : ""}</small>
+                      </td>
+                      <td className="internship-history__table-position">{internship.position}</td>
+                      <td>
+                        {formatDate(internship.startDate)} – {formatDate(internshipHistoryDate(internship))}
+                        <small className="internship-history__table-mobile">{formatDurationDays(internship)}</small>
+                      </td>
+                      <td className="internship-history__table-duration">{formatDurationDays(internship)}</td>
                       <td><StatusBadge status={internship.status} /></td>
-                      <td><button type="button" aria-pressed={selectedInternshipId === internship.id} onClick={() => onOpenDetails(internship.id)}>Details</button></td>
+                      <td><button type="button" aria-label={`Open details for ${internship.company}`} aria-pressed={selectedInternshipId === internship.id} onClick={() => onOpenDetails(internship.id)}><span className="internship-history__table-desktop">Details</span><span className="internship-history__table-mobile">Open</span></button></td>
                     </tr>
                   ))}
                 </tbody>

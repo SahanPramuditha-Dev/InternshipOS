@@ -13,6 +13,8 @@ const ProductivityPage = lazy(() => import("./features/productivity/Productivity
 const NotificationCenterPage = lazy(() => import("./features/notifications/NotificationCenterPage").then((module) => ({ default: module.NotificationCenterPage })));
 const NotificationPreferencesPage = lazy(() => import("./features/notifications/NotificationPreferencesPage").then((module) => ({ default: module.NotificationPreferencesPage })));
 const PrivacyDataPage = lazy(() => import("./features/legal/PrivacyDataPage").then((module) => ({ default: module.PrivacyDataPage })));
+const ReportsPage = lazy(() => import("./features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
+const DevelopmentRoute = lazy(() => import("./features/development/DevelopmentPage").then((module) => ({ default: module.DevelopmentRoute })));
 const CoreScreensPreview = import.meta.env.DEV
   ? lazy(() => import("./features/design-review/CoreScreensPreview").then((module) => ({ default: module.CoreScreensPreview })))
   : null;
@@ -33,14 +35,24 @@ export function App() {
               <Route path="/internships/history" element={<ProtectedRoute><WorkspacePage historyOnly /></ProtectedRoute>} />
               <Route path="/journal" element={<ProtectedRoute><ProductivityPage sectionOverride="journal" /></ProtectedRoute>} />
               <Route path="/tasks" element={<ProtectedRoute><ProductivityPage sectionOverride="tasks" /></ProtectedRoute>} />
+              <Route path="/goals" element={<ProtectedRoute><ProductivityPage sectionOverride="goals" /></ProtectedRoute>} />
+              <Route path="/calendar" element={<ProtectedRoute><ProductivityPage sectionOverride="calendar" /></ProtectedRoute>} />
+              <Route path="/skills" element={<ProtectedRoute><ProductivityPage sectionOverride="skills" /></ProtectedRoute>} />
               <Route path="/attendance" element={<ProtectedRoute><ProductivityPage sectionOverride="attendance" /></ProtectedRoute>} />
               <Route path="/productivity/dashboard" element={<Navigate to="/dashboard" replace />} />
               <Route path="/productivity/journal" element={<Navigate to="/journal" replace />} />
               <Route path="/productivity/tasks" element={<Navigate to="/tasks" replace />} />
+              <Route path="/productivity/goals" element={<Navigate to="/goals" replace />} />
+              <Route path="/productivity/calendar" element={<Navigate to="/calendar" replace />} />
+              <Route path="/productivity/skills" element={<Navigate to="/skills" replace />} />
               <Route path="/productivity/attendance" element={<Navigate to="/attendance" replace />} />
               <Route path="/notifications" element={<ProtectedRoute><NotificationCenterPage /></ProtectedRoute>} />
               <Route path="/settings/notifications" element={<ProtectedRoute><NotificationPreferencesPage /></ProtectedRoute>} />
               <Route path="/settings/privacy" element={<ProtectedRoute><PrivacyDataPage /></ProtectedRoute>} />
+              <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
+              <Route path="/knowledge" element={<ProtectedRoute><DevelopmentRoute mode="knowledge" /></ProtectedRoute>} />
+              <Route path="/achievements" element={<ProtectedRoute><DevelopmentRoute mode="achievements" /></ProtectedRoute>} />
+              <Route path="/account" element={<Navigate to="/internships" replace />} />
               {import.meta.env.DEV && CoreScreensPreview && (
                 <Route
                   path="/design-review"
@@ -91,7 +103,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   if (status === "loading") return <SessionLoadingScreen />;
   if (status === "needsOnboarding") return <Navigate to="/onboarding" replace />;
   if (status === "signedIn") {
-    return <Suspense fallback={<div className="p-8 text-center text-sm text-slate-600" role="status">Loading your settings…</div>}>{children}</Suspense>;
+    return <Suspense fallback={<div className="p-8 text-center text-sm text-slate-600" role="status">Loading your workspace…</div>}>{children}</Suspense>;
   }
   return <Navigate to="/" replace />;
 }

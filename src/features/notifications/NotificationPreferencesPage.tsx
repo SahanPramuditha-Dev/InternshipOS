@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Mail, Smartphone } from "lucide-react";
+import { AppSelect } from "../../app/AppSelect";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import { useAuth } from "../auth/AuthProvider";
 import { getUserProfile } from "../auth/profile";
@@ -23,6 +24,10 @@ const categoryLabels: Record<NotificationCategory, string> = {
   internship: "Internship lifecycle",
   system: "System and account security"
 };
+
+const activeNotificationCategories = new Set<NotificationCategory>([
+  "tasks", "attendance", "journal", "internship", "system"
+]);
 
 const weekdays = [
   { value: 0, label: "Sun" },
@@ -123,7 +128,7 @@ export function NotificationPreferencesPage() {
 
   if (query.isPending) {
     return (
-      <NotificationPageLayout title="Notification Preferences">
+      <NotificationPageLayout title="Notification Preferences" area="notifications">
         <div className="loading-skeleton mt-6 h-64 rounded-xl" role="status" aria-label="Loading notification preferences" />
       </NotificationPageLayout>
     );
@@ -131,7 +136,7 @@ export function NotificationPreferencesPage() {
 
   if (query.error) {
     return (
-      <NotificationPageLayout title="Notification Preferences">
+      <NotificationPageLayout title="Notification Preferences" area="notifications">
         <div className="mt-6 min-w-0 break-words rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900 [overflow-wrap:anywhere]" role="alert">
           <p className="font-semibold">Preferences could not be loaded</p>
           <p className="mt-1">{query.error instanceof Error ? query.error.message : "Check your connection and try again."}</p>
@@ -142,8 +147,8 @@ export function NotificationPreferencesPage() {
   }
 
   return (
-    <NotificationPageLayout title="Notification Preferences">
-      <p className="mt-2 text-sm text-slate-600">Choose what InternshipOS may notify you about and when.</p>
+    <NotificationPageLayout title="Notification Preferences" area="notifications">
+      <p className="page-description mt-2">Choose what InternshipOS may notify you about and when.</p>
       <form className="mt-6 grid gap-5" onSubmit={(event) => void save(event)}>
         <section className="rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="notification-master-heading">
           <h2 id="notification-master-heading" className="font-display text-lg font-semibold text-navy">Delivery controls</h2>
@@ -177,12 +182,13 @@ export function NotificationPreferencesPage() {
               />
             ) : (
               <DisabledChannel
-                label="Email not configured"
+                label="Email notifications"
+                status="Not configured"
                 checked={preferences.channels.email}
                 icon={<Mail size={16} aria-hidden="true" />}
               />
             )}
-            <DisabledChannel label="Browser push" checked={preferences.channels.push} icon={<Smartphone size={16} aria-hidden="true" />} />
+            <DisabledChannel label="Browser push" status="Not available yet" checked={preferences.channels.push} icon={<Smartphone size={16} aria-hidden="true" />} />
           </div>
           <p className="mt-3 text-xs leading-5 text-slate-500">
             {emailDeliveryConfigured
@@ -198,18 +204,20 @@ export function NotificationPreferencesPage() {
               <label className="flex min-h-12 items-center justify-between gap-4 py-2" key={category}>
                 <span className="text-sm text-slate-700">
                   {categoryLabels[category]}
-                  {category !== "internship" && category !== "system" && (
-                    <span className="ml-2 text-xs text-slate-400">Waiting for its source module</span>
+                  {!activeNotificationCategories.has(category) && (
+                    <span className="ml-2 text-xs text-slate-400">Not available yet · no notifications are generated</span>
                   )}
                   {category === "system" && <span className="ml-2 text-xs text-slate-400">Required</span>}
                 </span>
                 <input
                   className="size-4 accent-blue-700"
                   type="checkbox"
-                  checked={category === "system" || preferences.categories[category]}
-                  disabled={category === "system"}
+                  checked={category === "system" || (activeNotificationCategories.has(category) && preferences.categories[category])}
+                  disabled={category === "system" || !activeNotificationCategories.has(category)}
                   onChange={(event) => setCategory(category, event.target.checked)}
-                  aria-label={categoryLabels[category]}
+                  aria-label={activeNotificationCategories.has(category)
+                    ? categoryLabels[category]
+                    : `${categoryLabels[category]} (not available yet)`}
                 />
               </label>
             ))}
@@ -219,9 +227,9 @@ export function NotificationPreferencesPage() {
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="schedule-heading">
           <h2 id="schedule-heading" className="font-display text-lg font-semibold text-navy">Reminder schedule</h2>
           <p className="mt-2 text-sm leading-6 text-slate-700">
-            These settings are saved for the scheduler, but scheduled reminders and digests are not active yet. Only internship lifecycle notifications are currently generated.
+            In-app reminders cover overdue tasks, active attendance sessions without checkout, missing daily journal entries, and internship lifecycle events. Daily and weekly digest delivery is not implemented.
           </p>
-          <p className="mt-2 text-xs leading-5 text-slate-600">Until scheduling is connected, quiet hours and digest times are not applied to those lifecycle updates.</p>
+          <p className="mt-2 text-xs leading-5 text-slate-600">Quiet hours apply to scheduled reminders. Internship lifecycle notifications are immediate; digest settings are disabled and any previously saved schedules will not send.</p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm font-medium text-slate-700">
               Timezone
@@ -270,6 +278,7 @@ export function NotificationPreferencesPage() {
               title="Daily digest"
               enabled={preferences.dailyDigest.enabled}
               time={preferences.dailyDigest.time}
+              available={false}
               onChange={(value) => updatePreferences(setPreferences, setSaved, (current) => ({
                 ...current,
                 dailyDigest: { enabled: value.enabled, time: value.time }
@@ -280,6 +289,7 @@ export function NotificationPreferencesPage() {
               enabled={preferences.weeklyDigest.enabled}
               time={preferences.weeklyDigest.time}
               day={preferences.weeklyDigest.day}
+              available={false}
               onChange={(value) => updatePreferences(setPreferences, setSaved, (current) => ({
                 ...current,
                 weeklyDigest: {
@@ -321,11 +331,11 @@ function PreferenceSwitch({
   );
 }
 
-function DisabledChannel({ label, checked, icon }: { label: string; checked: boolean; icon: ReactNode }) {
+function DisabledChannel({ label, status, checked, icon }: { label: string; status: string; checked: boolean; icon: ReactNode }) {
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-400" aria-disabled="true">
-      <span className="inline-flex items-center gap-2">{icon}{label}</span>
-      <input className="size-4" type="checkbox" checked={checked} disabled aria-label={`${label} not configured`} />
+      <span className="inline-flex items-center gap-2">{icon}<span>{label}<small className="ml-1 block text-[10px] font-normal">{status}</small></span></span>
+      <input className="size-4" type="checkbox" checked={checked} disabled aria-label={`${label} (${status.toLowerCase()})`} />
     </div>
   );
 }
@@ -355,33 +365,35 @@ function TimeWindow({
 }
 
 function DigestPreference({
-  title, enabled, time, day, onChange
+  title, enabled, time, day, available, onChange
 }: {
   title: string;
   enabled: boolean;
   time: string;
   day?: number;
+  available: boolean;
   onChange: (value: { enabled: boolean; time: string; day?: number }) => void;
 }) {
   return (
     <fieldset className="rounded-xl border border-slate-200 p-3">
       <legend className="px-1 text-xs font-semibold text-slate-600">{title}</legend>
+      {!available && <p className="mb-3 text-xs leading-5 text-slate-500">Digest delivery is not available. Saved settings are preserved but will not send.</p>}
       <label className="mb-3 flex items-center gap-2 text-xs text-slate-700">
-        <input className="size-4 accent-blue-700" type="checkbox" checked={enabled} onChange={(event) => onChange(day === undefined ? { enabled: event.target.checked, time } : { enabled: event.target.checked, time, day })} />
+        <input className="size-4 accent-blue-700" type="checkbox" checked={enabled} disabled={!available} onChange={(event) => onChange(day === undefined ? { enabled: event.target.checked, time } : { enabled: event.target.checked, time, day })} />
         Enable {title.toLowerCase()}
       </label>
       <div className="grid grid-cols-2 gap-3">
         {day !== undefined && (
           <label className="grid gap-1 text-xs text-slate-600">
             Day
-            <select className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" value={day} onChange={(event) => onChange({ enabled, time, day: Number(event.target.value) })}>
+            <AppSelect disabled={!available} className="min-h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm" value={day} onChange={(event) => onChange({ enabled, time, day: Number(event.target.value) })}>
               {weekdays.map((weekday) => <option key={weekday.value} value={weekday.value}>{weekday.label}</option>)}
-            </select>
+            </AppSelect>
           </label>
         )}
         <label className="grid gap-1 text-xs text-slate-600">
           Time
-          <input className="min-h-9 rounded-lg border border-slate-300 px-2 text-sm" type="time" value={time} onChange={(event) => onChange(day === undefined ? { enabled, time: event.target.value } : { enabled, time: event.target.value, day })} />
+          <input disabled={!available} className="min-h-9 rounded-lg border border-slate-300 px-2 text-sm disabled:opacity-60" type="time" value={time} onChange={(event) => onChange(day === undefined ? { enabled, time: event.target.value } : { enabled, time: event.target.value, day })} />
         </label>
       </div>
     </fieldset>

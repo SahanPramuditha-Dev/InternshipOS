@@ -67,6 +67,62 @@ export interface InternshipPage {
   nextCursor: QueryDocumentSnapshot | null;
 }
 
+export interface ScheduleSnapshot {
+  revision: number;
+  effectiveFrom: string;
+  scheduledWeekdays: number[];
+  workingHoursPerDay: number;
+  startTime: string;
+  endTime: string;
+  breakDurationMinutes: number;
+  timezone: string;
+  reason: string;
+}
+
+export async function listScheduleSnapshots(
+  firestore: Firestore,
+  uid: string,
+  internshipId: string
+): Promise<ScheduleSnapshot[]> {
+  const firestoreSdk = await import("firebase/firestore");
+  const result = await firestoreSdk.getDocs(firestoreSdk.collection(
+    firestore,
+    "users",
+    uid,
+    "internships",
+    internshipId,
+    "scheduleSnapshots"
+  ));
+  return result.docs
+    .map((snapshot) => {
+      const data = snapshot.data();
+      if (
+        !Number.isInteger(data.revision)
+        || typeof data.effectiveFrom !== "string"
+        || !isWeekdayList(data.scheduledWeekdays)
+        || typeof data.workingHoursPerDay !== "number"
+        || typeof data.startTime !== "string"
+        || typeof data.endTime !== "string"
+        || !Number.isInteger(data.breakDurationMinutes)
+        || typeof data.timezone !== "string"
+      ) {
+        throw new Error("An internship schedule snapshot has invalid data.");
+      }
+      return {
+        revision: data.revision,
+        effectiveFrom: data.effectiveFrom,
+        scheduledWeekdays: data.scheduledWeekdays,
+        workingHoursPerDay: data.workingHoursPerDay,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        breakDurationMinutes: data.breakDurationMinutes,
+        timezone: data.timezone,
+        reason: typeof data.reason === "string" ? data.reason : ""
+      };
+    })
+    .sort((left, right) => left.effectiveFrom.localeCompare(right.effectiveFrom));
+}
+
 export async function listInternships(
   firestore: Firestore,
   uid: string,
@@ -179,6 +235,33 @@ export async function saveInternship(
         after,
         createdAt: firestoreSdk.serverTimestamp()
       });
+      const scheduleChanged = !Array.isArray(current.scheduledWeekdays)
+        || JSON.stringify([...current.scheduledWeekdays].sort((left, right) => left - right))
+          !== JSON.stringify([...after.scheduledWeekdays].sort((left, right) => left - right))
+        || current.workingHoursPerDay !== after.workingHoursPerDay
+        || (typeof current.startTime === "string" ? current.startTime : "09:00") !== after.startTime
+        || (typeof current.endTime === "string" ? current.endTime : "17:00") !== after.endTime
+        || (Number.isInteger(current.breakDurationMinutes) ? current.breakDurationMinutes : 0) !== after.breakDurationMinutes
+        || (typeof current.timezone === "string" ? current.timezone : "UTC") !== after.timezone;
+      if (scheduleChanged) {
+        const effectiveDate = dateInTimezone(new Date(), after.timezone || "UTC");
+        transaction.set(firestoreSdk.doc(
+          firestore,
+          "users", uid, "internships", internshipId,
+          "scheduleSnapshots", String(nextRevision)
+        ), {
+          revision: nextRevision,
+          effectiveFrom: effectiveDate,
+          scheduledWeekdays: after.scheduledWeekdays,
+          workingHoursPerDay: after.workingHoursPerDay,
+          startTime: after.startTime,
+          endTime: after.endTime,
+          breakDurationMinutes: after.breakDurationMinutes,
+          timezone: after.timezone,
+          reason: reason.trim(),
+          createdAt: firestoreSdk.serverTimestamp()
+        });
+      }
     });
     return;
   }
