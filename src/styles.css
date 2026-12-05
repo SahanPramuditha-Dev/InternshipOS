@@ -252,6 +252,12 @@ body {
   align-items: center;
 }
 
+@media (min-width: 1024px) {
+  .auth-main--login {
+    grid-template-columns: minmax(0, 1fr) 420px;
+  }
+}
+
 .auth-main--register .auth-hero {
   max-width: 38rem;
   align-self: center;

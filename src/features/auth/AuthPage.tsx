@@ -338,7 +338,7 @@ export function AuthPage() {
         </div>
       </header>
 
-      <main id="main-content" className={`auth-main relative mx-auto grid w-full max-w-[1120px] gap-8 px-5 pb-12 pt-7 sm:px-8 sm:pt-10 lg:min-h-[calc(100svh-8rem)] lg:grid-cols-[minmax(0,1fr)_${mode === "register" ? "480px" : "420px"}] lg:items-center lg:gap-10 lg:py-8 xl:gap-14 ${mode === "register" ? "auth-main--register" : ""}`}>
+      <main id="main-content" className={`auth-main relative mx-auto grid w-full max-w-[1120px] gap-8 px-5 pb-12 pt-7 sm:px-8 sm:pt-10 lg:items-center lg:gap-10 lg:py-8 xl:gap-14 ${mode === "register" ? "auth-main--register" : "auth-main--login"}`}>
         <section className="auth-hero py-2" aria-labelledby="page-title">
           <div className="auth-hero__eyebrow mb-6 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white/80 px-3 py-1.5 text-[11px] font-semibold tracking-wide text-blue-800 shadow-sm backdrop-blur">
             {mode === "register" ? <Sparkles size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />}
