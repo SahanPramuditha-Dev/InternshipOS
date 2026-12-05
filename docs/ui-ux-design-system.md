@@ -564,6 +564,13 @@ This is the canonical inventory. Implement once in shared UI/layout folders; fea
 
 ## 15. Localization, PWA, and report presentation
 
+### Application footer
+
+- Use one compact footer pattern across authenticated workspace pages, with a short page-specific privacy or measurement note only when it helps the current workflow.
+- Include a direct link to **Privacy & data** and legal documents where appropriate; keep footer links keyboard accessible, visibly focused, and easy to tap on mobile.
+- Keep the shared-device sign-out reminder concise. Describe privacy accurately and avoid implying guarantees beyond account authentication and the documented data controls.
+- Respect the fixed mobile navigation and device safe area so the footer remains readable and reachable without being covered.
+
 ### Localization and regional preferences
 
 - Keep the IANA timezone configurable in profile settings and use it for day boundaries, attendance attribution, and displayed instants. Preserve date-only values as local calendar dates; do not convert them through UTC.
