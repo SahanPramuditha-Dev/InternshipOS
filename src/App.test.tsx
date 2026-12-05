@@ -51,20 +51,17 @@ describe("authentication entry point", () => {
 
     expect(await screen.findByRole("heading", { name: /connect firebase to continue/i })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("SETUP REQUIRED");
-    expect(screen.getByRole("img", { name: /internship journey/i })).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Your week, taking shape." })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /sign in/i })).not.toBeInTheDocument();
   });
 
   it("persists a selected theme and applies it immediately", async () => {
     render(<App />);
 
-    const appearance = await screen.findByRole("button", { name: "Appearance: Light" });
-    fireEvent.click(appearance);
-    const darkTheme = screen.getByRole("button", { name: "Dark" });
-    fireEvent.click(darkTheme);
+    const darkMode = await screen.findByRole("switch", { name: "Dark mode" });
+    fireEvent.click(darkMode);
 
-    expect(appearance).toHaveAttribute("aria-expanded", "false");
-    expect(darkTheme).toHaveAttribute("aria-pressed", "true");
+    expect(darkMode).toHaveAttribute("aria-checked", "true");
     expect(window.localStorage.getItem("internshipos.theme")).toBe("dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.querySelector(".theme-reveal-overlay")).toBeNull();

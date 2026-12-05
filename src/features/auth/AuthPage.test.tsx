@@ -50,14 +50,14 @@ describe("authentication password controls", () => {
   it("gives account creation and sign-in distinct welcome messaging", () => {
     renderAuthPage();
     expect(screen.getByRole("heading", { name: /Your work matters/ })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Internship journey/ })).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Your week, taking shape." })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
 
     expect(screen.getByRole("heading", { name: /Start your next chapter with confidence/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Create your private workspace/ })).toHaveFocus();
-    expect(screen.getByText("Your progress, in your words.")).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: /Internship journey/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Build a personal record of what you do/)).toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Your week, taking shape." })).toBeInTheDocument();
   });
 
   it("aligns the auth card when changing modes on mobile", async () => {
