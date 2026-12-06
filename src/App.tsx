@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
 import { ThemeProvider, useTheme } from "./app/theme/ThemeProvider";
 import { SeasonalSnow } from "./app/theme/SeasonalSnow";
+import { SeasonalSantaFlyby } from "./app/theme/SeasonalSantaFlyby";
 import { AuthProvider, useAuth } from "./features/auth/AuthProvider";
 import { AuthPage } from "./features/auth/AuthPage";
 import { LegalDocumentPage } from "./features/legal/LegalDocumentPage";
@@ -85,8 +86,8 @@ function HomeRoute() {
     return <Navigate to="/dashboard" replace />;
   }
   if (status === "needsOnboarding") return <Navigate to="/onboarding" replace />;
-  const showDefaultSnow = isPublicSnowSeason() && !seasonal.enabled;
-  return <>{showDefaultSnow && <SeasonalSnow />}<AuthPage /></>;
+  const showDefaultSeasonalEffects = isPublicSnowSeason() && !seasonal.enabled;
+  return <>{showDefaultSeasonalEffects && <><SeasonalSnow /><SeasonalSantaFlyby motion="gentle" /></>}<AuthPage /></>;
 }
 
 function isPublicSnowSeason(): boolean {
