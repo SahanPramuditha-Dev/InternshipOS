@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
-import { ThemeProvider } from "./app/theme/ThemeProvider";
+import { ThemeProvider, useTheme } from "./app/theme/ThemeProvider";
+import { SeasonalSnow } from "./app/theme/SeasonalSnow";
 import { AuthProvider, useAuth } from "./features/auth/AuthProvider";
 import { AuthPage } from "./features/auth/AuthPage";
 import { LegalDocumentPage } from "./features/legal/LegalDocumentPage";
@@ -76,6 +77,7 @@ export function App() {
 
 function HomeRoute() {
   const { status } = useAuth();
+  const { seasonal } = useTheme();
   if (status === "loading") {
     return <SessionLoadingScreen />;
   }
@@ -83,7 +85,13 @@ function HomeRoute() {
     return <Navigate to="/dashboard" replace />;
   }
   if (status === "needsOnboarding") return <Navigate to="/onboarding" replace />;
-  return <AuthPage />;
+  const showDefaultSnow = isPublicSnowSeason() && !seasonal.enabled;
+  return <>{showDefaultSnow && <SeasonalSnow />}<AuthPage /></>;
+}
+
+function isPublicSnowSeason(): boolean {
+  const today = new Date();
+  return today.getFullYear() === 2026 && today.getMonth() === 11;
 }
 
 function OnboardingRoute() {

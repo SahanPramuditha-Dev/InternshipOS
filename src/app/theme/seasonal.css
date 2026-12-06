@@ -1,0 +1,27 @@
+.seasonal-settings { display: grid; gap: .8rem; margin-top: 1rem; padding: .9rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-muted); }
+.seasonal-settings__heading { display: flex; align-items: center; gap: .7rem; }
+.seasonal-settings__heading > div { display: grid; flex: 1; gap: .2rem; }
+.seasonal-settings__heading > div strong, .seasonal-settings__options strong { color: var(--text-primary); font-size: .74rem; }
+.seasonal-settings__heading > div span, .seasonal-settings__options small { color: var(--text-muted); font-size: .63rem; }
+.seasonal-settings__switch { display: inline-flex; min-height: 2rem; align-items: center; gap: .4rem; color: var(--text-secondary); font-size: .68rem; font-weight: 650; cursor: pointer; }
+.seasonal-settings input { accent-color: #52745f; }
+.seasonal-settings__banner { display: flex; min-height: 2.4rem; align-items: center; justify-content: center; gap: .5rem; border: 1px solid color-mix(in srgb, #52745f 28%, var(--border)); border-radius: .6rem; background: color-mix(in srgb, #52745f 8%, var(--surface)); color: var(--text-secondary); font-size: .68rem; }
+.seasonal-settings__banner svg:first-child { color: #52745f; }
+.seasonal-settings__banner svg:last-child { color: #9b4545; }
+.seasonal-settings__options { display: grid; gap: .15rem; }
+.seasonal-settings__options > label { display: flex; min-height: 2.8rem; align-items: center; gap: .6rem; padding: .35rem .1rem; cursor: pointer; }
+.seasonal-settings__options > label > input { flex: 0 0 auto; }
+.seasonal-settings__options > label > span { display: grid; gap: .1rem; }
+.seasonal-settings__motion { justify-content: space-between; border-top: 1px solid var(--border); margin-top: .2rem; padding-top: .6rem !important; }
+.seasonal-settings__motion select { min-height: 2rem; border: 1px solid var(--control-border); border-radius: .45rem; padding: 0 .45rem; background: var(--surface); color: var(--text-primary); font: inherit; font-size: .68rem; }
+.seasonal-settings__reset { justify-self: start; min-height: 2rem; border: 0; padding: 0 .2rem; background: transparent; color: var(--text-secondary); font: inherit; font-size: .66rem; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.seasonal-settings__reset:focus-visible, .seasonal-settings input:focus-visible, .seasonal-settings select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.seasonal-snow { position: fixed; z-index: 80; inset: 0; overflow: hidden; pointer-events: none; }
+.seasonal-snow span { position: absolute; top: -1.5rem; left: var(--flake-left); color: color-mix(in srgb, var(--text-primary) 72%, transparent); font-size: var(--flake-size); line-height: 1; opacity: var(--flake-opacity); text-shadow: 0 0 5px color-mix(in srgb, var(--surface) 70%, transparent); animation: seasonal-snowfall var(--flake-duration) linear var(--flake-delay) infinite; }
+.seasonal-snow span::before { content: "❄"; }
+:root[data-seasonal-motion="full"] .seasonal-snow span { animation-duration: 8s !important; }
+:root[data-seasonal="christmas"][data-seasonal-icons="on"] { --seasonal-evergreen: #52745f; --seasonal-berry: #9b4545; }
+:root[data-seasonal="christmas"][data-seasonal-icons="on"] .app-topbar { border-bottom-color: color-mix(in srgb, var(--seasonal-evergreen) 55%, var(--border)); }
+:root[data-seasonal="christmas"][data-seasonal-icons="on"] a[aria-current="page"] > svg { color: var(--seasonal-evergreen); }
+@keyframes seasonal-snowfall { 0% { transform: translate3d(0, -1rem, 0) rotate(var(--flake-rotation)); } 38% { transform: translate3d(var(--flake-drift), 40vh, 0) rotate(calc(var(--flake-rotation) + 150deg)); } 72% { transform: translate3d(var(--flake-drift-mid), 76vh, 0) rotate(calc(var(--flake-rotation) + 285deg)); } 100% { transform: translate3d(var(--flake-drift-end), 110vh, 0) rotate(calc(var(--flake-rotation) + 420deg)); } }
+@media (prefers-reduced-motion: reduce) { .seasonal-snow { display: none; } }

@@ -12,18 +12,24 @@ import { getFirebaseClient } from "../../lib/firebase/client";
 import { useAuth } from "../../features/auth/AuthProvider";
 import { getUserProfile, updateUserTheme, type UserProfile } from "../../features/auth/profile";
 import {
+  applySeasonalAppearance,
   applyResolvedTheme,
+  readSeasonalAppearance,
   readThemePreference,
   resolveTheme,
   systemPrefersDark,
   THEME_STORAGE_KEY,
+  type SeasonalAppearance,
   type ThemePreference
 } from "./appearance";
+import { SeasonalSnow } from "./SeasonalSnow";
 
 interface ThemeContextValue {
   preference: ThemePreference;
   setPreference: (preference: ThemePreference) => void;
   syncError: string | null;
+  seasonal: SeasonalAppearance;
+  setSeasonal: (appearance: SeasonalAppearance) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -32,6 +38,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const { status, user } = useAuth();
   const queryClient = useQueryClient();
   const [preference, setPreferenceState] = useState(readThemePreference);
+  const [seasonal, setSeasonalState] = useState(readSeasonalAppearance);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const preferenceRef = useRef(preference);
@@ -74,6 +81,19 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     applyResolvedTheme(preference, resolveTheme(preference, systemPrefersDark()));
+  }, []);
+
+  useEffect(() => {
+    applySeasonalAppearance(seasonal);
+  }, [seasonal]);
+
+  const setSeasonal = useCallback((next: SeasonalAppearance) => {
+    setSeasonalState(next);
+    try {
+      window.localStorage.setItem("internshipos.seasonal-appearance", JSON.stringify(next));
+    } catch {
+      // The current session still uses the selected seasonal appearance.
+    }
   }, []);
 
   useEffect(() => {
@@ -155,7 +175,8 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
   const visibleError = syncError ?? storageError;
   return (
-    <ThemeContext.Provider value={{ preference, setPreference, syncError: visibleError }}>
+    <ThemeContext.Provider value={{ preference, setPreference, syncError: visibleError, seasonal, setSeasonal }}>
+      {seasonal.enabled && seasonal.snow && seasonal.motion !== "off" && <SeasonalSnow />}
       {children}
     </ThemeContext.Provider>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Bell, Clock3, Palette, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Bell, Clock3, Palette, ShieldCheck, Snowflake, TreePine, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ThemeControl } from "../../app/theme/ThemeControl";
 import { useTheme } from "../../app/theme/ThemeProvider";
@@ -12,7 +12,7 @@ import { NotificationPageLayout } from "../notifications/NotificationPageLayout"
 export function SettingsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const { preference } = useTheme();
+  const { preference, seasonal, setSeasonal } = useTheme();
   const [displayName, setDisplayName] = useState("");
   const [timezone, setTimezone] = useState("");
   const [saving, setSaving] = useState(false);
@@ -102,6 +102,22 @@ export function SettingsPage() {
             <div><h2 id="settings-appearance-heading">Appearance</h2><p>Choose the look that feels comfortable for your workspace.</p></div>
           </div>
           <div className="settings-home__appearance"><div><strong>{preference === "dark" ? "Dark theme" : "Light theme"}</strong><span>Switch between light and dark mode.</span></div><ThemeControl /></div>
+          <div className="seasonal-settings">
+            <div className="seasonal-settings__heading">
+              <span className="settings-home__icon"><Snowflake size={18} aria-hidden="true" /></span>
+              <div><strong>Christmas theme</strong><span>Optional seasonal details. Saved on this device.</span></div>
+              <label className="seasonal-settings__switch"><input type="checkbox" checked={seasonal.enabled} onChange={(event) => setSeasonal({ ...seasonal, enabled: event.target.checked })} /><span>Enable</span></label>
+            </div>
+            {seasonal.enabled && <>
+              <div className="seasonal-settings__banner"><TreePine size={17} aria-hidden="true" /><span>A little festive cheer for your workspace</span><Snowflake size={15} aria-hidden="true" /></div>
+              <div className="seasonal-settings__options">
+                <label><input type="checkbox" checked={seasonal.snow} onChange={(event) => setSeasonal({ ...seasonal, snow: event.target.checked })} /><span><strong>Falling snow</strong><small>Gentle decorative snow across the page</small></span></label>
+                <label><input type="checkbox" checked={seasonal.icons} onChange={(event) => setSeasonal({ ...seasonal, icons: event.target.checked })} /><span><strong>Christmas accents</strong><small>Subtle evergreen, berry, and snowflake details</small></span></label>
+                <label className="seasonal-settings__motion"><span><strong>Animation</strong><small>Reduced-motion preferences always take priority</small></span><select aria-label="Christmas animation level" value={seasonal.motion} onChange={(event) => setSeasonal({ ...seasonal, motion: event.target.value as typeof seasonal.motion })}><option value="off">Off</option><option value="gentle">Gentle</option><option value="full">Full</option></select></label>
+              </div>
+              <button className="seasonal-settings__reset" type="button" onClick={() => setSeasonal({ enabled: false, snow: true, icons: true, motion: "gentle" })}>Turn off and reset</button>
+            </>}
+          </div>
         </section>
         </div>
 
