@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   createContext,
   useCallback,
   useContext,
@@ -24,6 +26,8 @@ import {
 } from "./appearance";
 import { SeasonalSnow } from "./SeasonalSnow";
 
+const SantaFlight = lazy(() => import("./SantaFlight"));
+
 interface ThemeContextValue {
   preference: ThemePreference;
   setPreference: (preference: ThemePreference) => void;
@@ -39,6 +43,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   const [preference, setPreferenceState] = useState(readThemePreference);
   const [seasonal, setSeasonalState] = useState(readSeasonalAppearance);
+  const [compactScreen, setCompactScreen] = useState(() => window.matchMedia?.("(max-width: 640px)").matches ?? false);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const preferenceRef = useRef(preference);
@@ -86,6 +91,15 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     applySeasonalAppearance(seasonal);
   }, [seasonal]);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 640px)");
+    const updateScreenSize = (event: MediaQueryListEvent) => setCompactScreen(event.matches);
+    setCompactScreen(query.matches);
+    query.addEventListener("change", updateScreenSize);
+    return () => query.removeEventListener("change", updateScreenSize);
+  }, []);
 
   const setSeasonal = useCallback((next: SeasonalAppearance) => {
     setSeasonalState(next);
@@ -177,6 +191,21 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   return (
     <ThemeContext.Provider value={{ preference, setPreference, syncError: visibleError, seasonal, setSeasonal }}>
       {seasonal.enabled && seasonal.snow && seasonal.motion !== "off" && <SeasonalSnow />}
+      {seasonal.enabled && seasonal.santa && seasonal.motion !== "off" && (
+        <Suspense fallback={null}>
+          <SantaFlight
+            height={compactScreen ? "22vh" : "30vh"}
+            top={compactScreen ? "8vh" : "10vh"}
+            zIndex={60}
+            scale={compactScreen ? 0.48 : 0.68}
+            duration={seasonal.motion === "full" ? 8 : 8.5}
+            pause={seasonal.motion === "full" ? 18 : 42}
+            initialDelay={5}
+            direction="alternate"
+            respectReducedMotion
+          />
+        </Suspense>
+      )}
       {children}
     </ThemeContext.Provider>
   );

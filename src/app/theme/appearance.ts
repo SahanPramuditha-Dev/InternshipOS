@@ -8,6 +8,7 @@ export interface SeasonalAppearance {
   enabled: boolean;
   snow: boolean;
   icons: boolean;
+  santa: boolean;
   motion: "off" | "gentle" | "full";
 }
 
@@ -15,6 +16,7 @@ export const DEFAULT_SEASONAL_APPEARANCE: SeasonalAppearance = {
   enabled: false,
   snow: true,
   icons: true,
+  santa: true,
   motion: "gentle"
 };
 
@@ -27,6 +29,7 @@ export function readSeasonalAppearance(): SeasonalAppearance {
       enabled: parsed.enabled === true,
       snow: parsed.snow !== false,
       icons: parsed.icons !== false,
+      santa: parsed.santa !== false,
       motion: parsed.motion === "off" || parsed.motion === "full" ? parsed.motion : "gentle"
     };
   } catch {
