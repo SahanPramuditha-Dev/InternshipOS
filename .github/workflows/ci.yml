@@ -88,3 +88,5 @@ jobs:
 
       - name: Run Playwright emulator tests
         run: npm run test:e2e
+        env:
+          APP_BASE_URL: http://localhost:5173

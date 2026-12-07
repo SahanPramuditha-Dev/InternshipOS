@@ -61,7 +61,7 @@ test("authentication and legal screens remain within common viewport sizes", asy
     ), `login footer overflow at ${viewport.width}px`).toBe(true);
 
     await page.getByRole("button", { name: "Create an account" }).click();
-    await expect(page.getByRole("heading", { name: /start your next chapter/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /create your private workspace/i })).toBeVisible();
     expect(await page.evaluate(() =>
       document.documentElement.scrollWidth <= document.documentElement.clientWidth
     ), `registration overflow at ${viewport.width}px`).toBe(true);
@@ -139,7 +139,7 @@ test("productivity records save, aggregate, restore, and export real data", asyn
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   await expect(sidebar).toHaveCSS("width", "256px");
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
-  const expectedNavigationOrder = ["My Internship", "Dashboard", "Daily journal", "Tasks", "Goals & Milestones", "Calendar", "Skills & Learning", "Attendance", "Reports", "Knowledge Vault", "Achievements", "Notifications"];
+  const expectedNavigationOrder = ["My Internship", "Dashboard", "Daily journal", "Tasks", "Team projects", "Goals & Milestones", "Calendar", "Skills & Learning", "Attendance", "Reports", "Knowledge Vault", "Achievements", "Notifications", "Settings"];
   await expect(primaryNavigation.locator("a")).toHaveCount(expectedNavigationOrder.length);
   await expect.poll(() => primaryNavigation.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")))).toEqual(expectedNavigationOrder);
   await expect(primaryNavigation.getByRole("link", { name: "My Internship" })).toHaveAttribute("aria-current", "page");
@@ -406,8 +406,7 @@ test("theme choice persists and system mode follows the browser preference", asy
   const root = page.locator("html");
 
   await expect(root).toHaveAttribute("data-theme", "light");
-  await page.getByRole("button", { name: "Appearance: Light" }).click();
-  await page.getByRole("group", { name: "Choose appearance" }).getByRole("button", { name: "Dark" }).click();
+  await page.getByRole("switch", { name: "Dark mode" }).click();
   await expect(root).toHaveAttribute("data-theme-mode", "dark");
   await expect(root).toHaveAttribute("data-theme", "dark");
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
@@ -415,8 +414,8 @@ test("theme choice persists and system mode follows the browser preference", asy
 
   await page.reload();
   await expect(root).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("button", { name: "Appearance: Dark" }).click();
-  await page.getByRole("group", { name: "Choose appearance" }).getByRole("button", { name: "System" }).click();
+  await page.evaluate(() => window.localStorage.setItem("internshipos.theme", "system"));
+  await page.reload();
   await expect(root).toHaveAttribute("data-theme-mode", "system");
   const systemTheme = await page.evaluate(() =>
     window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
@@ -428,8 +427,8 @@ test("theme choice persists and system mode follows the browser preference", asy
   await expect(root).toHaveAttribute("data-theme", changedSystemTheme);
 
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await page.getByRole("button", { name: "Appearance: System" }).click();
-  await page.getByRole("group", { name: "Choose appearance" }).getByRole("button", { name: "Light" }).click();
+  await page.evaluate(() => window.localStorage.setItem("internshipos.theme", "light"));
+  await page.reload();
   await expect(root).toHaveAttribute("data-theme", "light");
   await expect(page.locator(".theme-reveal-overlay")).toHaveCount(0);
 });
@@ -516,7 +515,7 @@ test("verified account supports internship lifecycle, export, and secure deletio
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Notification Center" })).toBeVisible();
   const primaryNavigation = page.getByRole("navigation", { name: "Primary navigation" });
-  const expectedNavigationOrder = ["My Internship", "Dashboard", "Daily journal", "Tasks", "Goals & Milestones", "Calendar", "Skills & Learning", "Attendance", "Reports", "Knowledge Vault", "Achievements", "Notifications"];
+  const expectedNavigationOrder = ["My Internship", "Dashboard", "Daily journal", "Tasks", "Team projects", "Goals & Milestones", "Calendar", "Skills & Learning", "Attendance", "Reports", "Knowledge Vault", "Achievements", "Notifications", "Settings"];
   await expect(primaryNavigation.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")))).resolves.toEqual(expectedNavigationOrder);
   await expect(primaryNavigation.getByRole("link", { name: "Notifications", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("navigation", { name: "Notification pages" }).getByRole("link", { name: "Center" })).toHaveAttribute("aria-current", "page");
