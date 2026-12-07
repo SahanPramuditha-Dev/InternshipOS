@@ -37,7 +37,9 @@ export function TeamWorkspacePage() {
   const [workLogSuccess, setWorkLogSuccess] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.localStorage.getItem("internshipos:sidebar-collapsed") === "true");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    typeof window !== "undefined" && window.localStorage.getItem("internshipos:sidebar-collapsed") === "true"
+  );
 
   useEffect(() => {
     window.localStorage.setItem("internshipos:sidebar-collapsed", String(sidebarCollapsed));
@@ -252,12 +254,14 @@ export function TeamWorkspacePage() {
               return <Link key={to} to={to} title={sidebarCollapsed ? label : undefined} aria-label={label} className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm ${isCurrent ? "bg-blue-50 font-semibold text-blue-800" : "font-medium text-slate-600 hover:bg-slate-50"} ${sidebarCollapsed ? "justify-center px-0" : ""}`} aria-current={isCurrent ? "page" : undefined}><Icon size={17} aria-hidden="true" />{!sidebarCollapsed && <span>{label}</span>}</Link>;
             })}
           </nav>
-          {!sidebarCollapsed && <p className="team-workspace__nav-heading">TEAM WORKSPACES</p>}
+          <div className={`team-workspace__team-heading ${sidebarCollapsed ? "is-collapsed" : ""}`}>
+            {!sidebarCollapsed ? <p className="team-workspace__nav-heading">TEAM WORKSPACES</p> : <span aria-hidden="true">•••</span>}
+            <button type="button" onClick={() => { setDialog("team"); setError(""); }} aria-label="Create a team" title="Create a team"><Plus size={sidebarCollapsed ? 16 : 14} />{!sidebarCollapsed && <span>Create</span>}</button>
+          </div>
           <nav aria-label="Team workspaces" className="app-sidebar__navigation team-workspace__team-nav grid gap-1 px-3 pb-3">
             {teamsQuery.data?.map((team) => <Link key={team.id} title={sidebarCollapsed ? team.name : undefined} aria-label={team.name} to={`/teams/${team.id}`} className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-50 ${team.id === teamId ? "bg-blue-50 font-semibold text-blue-800" : "font-medium"} ${sidebarCollapsed ? "justify-center px-0" : ""}`}><span className="team-workspace__avatar">{team.name.slice(0, 1).toUpperCase()}</span>{!sidebarCollapsed && team.name}</Link>)}
           </nav>
         </div>
-        {!sidebarCollapsed && <div className="team-workspace__sidebar-action"><button type="button" onClick={() => { setDialog("team"); setError(""); }}><Plus size={16} />Create a team</button></div>}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
       <header className="app-topbar team-workspace__topbar sticky top-0 z-20 border-b border-slate-200 bg-white"><div className="app-frame-inner flex min-h-16 w-full items-center justify-end gap-2 px-5 sm:px-8 lg:px-8"><div className="flex items-center gap-2">{user && <NotificationBell userId={user.uid} />}<ThemeControl />{user && <span className="grid size-9 place-items-center rounded-full bg-blue-50 text-sm font-semibold text-blue-800" title={user.displayName || user.email || "Account"}>{(user.displayName || user.email || "U").slice(0, 1).toUpperCase()}</span>}</div></div></header>
