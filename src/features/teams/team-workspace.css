@@ -1,5 +1,5 @@
-.team-workspace { display: grid; min-height: 100vh; grid-template: 4rem 1fr / 16.5rem minmax(0, 1fr); color: var(--text-primary); }
-.team-workspace__sidebar { position: fixed; inset: 0 auto 0 0; display: flex; width: 16.5rem; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); }
+.team-workspace { color: var(--text-primary); }
+.team-workspace__sidebar { min-width: 0; }
 .team-workspace__brand { padding: 1.1rem 1rem .75rem; }
 .team-workspace__brand a { display: flex; align-items: center; gap: .65rem; color: var(--text-primary); font-weight: 700; text-decoration: none; }
 .team-workspace__brand img { width: 2rem; height: 2rem; border-radius: .6rem; }
@@ -15,11 +15,11 @@
 .team-workspace__sidebar-action button { width: 100%; justify-content: flex-start; }
 .team-workspace__primary { border-color: var(--accent-action-bg); background: var(--accent-action-bg); color: var(--accent-action-text); }
 .team-workspace__primary:disabled { cursor: wait; opacity: .65; }
-.team-workspace__topbar { position: sticky; z-index: 2; top: 0; grid-column: 2; display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 1.5rem; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--canvas) 94%, transparent); backdrop-filter: blur(14px); }
+.team-workspace__topbar { min-width: 0; background: color-mix(in srgb, var(--canvas) 94%, transparent); backdrop-filter: blur(14px); }
 .team-workspace__topbar > div { display: flex; align-items: center; gap: .8rem; }
 .team-workspace__back { display: inline-flex; align-items: center; gap: .45rem; color: var(--text-secondary); font-size: .72rem; text-decoration: none; }
 .team-workspace__user { max-width: 12rem; overflow: hidden; color: var(--text-muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
-.team-workspace__main { grid-column: 2; width: 100%; max-width: 90rem; min-width: 0; margin: 0 auto; padding: 2.2rem clamp(1.2rem, 3vw, 3rem) 4rem; }
+.team-workspace__main { width: 100%; max-width: 90rem; min-width: 0; margin: 0 auto; padding: 2.2rem clamp(1.2rem, 3vw, 3rem) 4rem; }
 .team-workspace__heading { display: flex; align-items: end; justify-content: space-between; gap: 1.2rem; margin-bottom: 1.7rem; }
 .team-workspace__heading h1, .team-workspace__welcome h1 { margin: .35rem 0; font-family: var(--font-display); font-size: clamp(1.7rem, 3vw, 2.3rem); font-weight: 680; letter-spacing: -.045em; }
 .team-workspace__heading > div:first-child > p:last-child, .team-workspace__welcome > p:last-of-type { max-width: 42rem; margin: .45rem 0 0; color: var(--text-secondary); font-size: .82rem; line-height: 1.7; }
@@ -167,7 +167,7 @@
 .team-workspace__activity > div p { display: grid; gap: .15rem; margin: 0; color: var(--text-secondary); font-size: .65rem; }
 .team-workspace__activity > div p strong { display: inline; color: var(--text-primary); }
 .team-workspace__activity small { color: var(--text-muted); font-size: .58rem; }
-@media (max-width: 760px) { .team-workspace { display: block; padding-bottom: 4.5rem; }.team-workspace__sidebar { display: none; }.team-workspace__topbar { min-height: 3.8rem; padding-inline: 1rem; }.team-workspace__main { padding: 1.4rem 1rem 3rem; }.team-workspace__heading { align-items: flex-start; flex-direction: column; }.team-workspace__heading > .team-workspace__primary { align-self: flex-start; }.team-workspace__single-team-welcome { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem; padding: 1rem; }.team-workspace__single-team-welcome > button { grid-column: 1 / -1; justify-self: start; }.team-workspace__board { grid-template-columns: repeat(4, minmax(13rem, 78vw)); }.team-workspace__user { display: none; } }
+@media (max-width: 760px) { .team-workspace__main { padding: 1.4rem 1rem 5rem; }.team-workspace__heading { align-items: flex-start; flex-direction: column; }.team-workspace__heading > .team-workspace__primary { align-self: flex-start; }.team-workspace__single-team-welcome { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .75rem; padding: 1rem; }.team-workspace__single-team-welcome > button { grid-column: 1 / -1; justify-self: start; }.team-workspace__board { grid-template-columns: repeat(4, minmax(13rem, 78vw)); }.team-workspace__user { display: none; } }
 @media (max-width: 1100px) { .team-workspace__single-team-layout { grid-template-columns: minmax(0, 1fr) minmax(17rem, .9fr); } }
 @media (max-width: 760px) { .team-workspace__single-team-layout { grid-template-columns: minmax(0, 1fr); }.team-workspace__single-team-welcome { display: flex; min-height: 0; gap: .55rem; padding: 1rem; }.team-workspace__team-grid.is-single .team-workspace__team-card { min-height: 12rem; }.team-workspace__heading-actions { flex-wrap: wrap; }.team-workspace__empty-projects { align-items: flex-start; flex-wrap: wrap; }.team-workspace__empty-projects > button { margin-left: 3.2rem; } }
 @media (prefers-reduced-motion: reduce) { .team-workspace__project-card { transition: none; } }

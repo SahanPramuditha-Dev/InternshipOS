@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, FolderKanban, MessageSquare, Plus, UsersRound } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, FolderKanban, MessageSquare, Plus, UsersRound } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { getFirebaseClient } from "../../lib/firebase/client";
 import { MobileBottomNavigation } from "../../app/MobileBottomNavigation";
@@ -37,6 +37,11 @@ export function TeamWorkspacePage() {
   const [workLogSuccess, setWorkLogSuccess] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.localStorage.getItem("internshipos:sidebar-collapsed") === "true");
+
+  useEffect(() => {
+    window.localStorage.setItem("internshipos:sidebar-collapsed", String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
 
   useEffect(() => {
     if (!success) return;
@@ -231,24 +236,31 @@ export function TeamWorkspacePage() {
   const memberNames = new Map((membersQuery.data ?? []).map((member) => [member.uid, member.displayName]));
 
   return (
-    <div className="app-shell team-workspace">
-      <aside className="app-sidebar team-workspace__sidebar">
-        <div className="team-workspace__brand"><Link to="/dashboard"><img src="/internshipos-mark.svg" alt="" /><span>InternshipOS</span></Link><p>WORKSPACE</p></div>
+    <div className="app-shell team-workspace flex min-h-screen">
+      <aside className={`app-sidebar team-workspace__sidebar relative sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 lg:flex ${sidebarCollapsed ? "w-[72px]" : "w-64"}`}>
+        <div className={`app-sidebar__brand-row flex min-h-16 items-center border-b border-slate-200 ${sidebarCollapsed ? "is-collapsed" : "justify-between px-3"}`}>
+          {!sidebarCollapsed && <Link to="/dashboard" className="flex min-w-0 items-center gap-2 rounded-md" aria-label="InternshipOS home"><img className="size-9 shrink-0 rounded-xl" src="/internshipos-mark.svg" alt="" /><span className="truncate font-display text-sm font-bold tracking-tight">Internship<span className="font-medium text-slate-500">OS</span></span></Link>}
+          <button className="sidebar-collapse-toggle grid size-9 shrink-0 place-items-center rounded-lg border border-transparent text-slate-600 hover:bg-slate-50" type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} aria-controls="team-workspace-sidebar" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>
+            {sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+          </button>
+        </div>
+        {!sidebarCollapsed && <p className="px-5 pt-5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Workspace</p>}
         <div className="team-workspace__sidebar-navigation">
-          <nav aria-label="Primary navigation" className="team-workspace__nav">
+          <nav id="team-workspace-sidebar" aria-label="Primary navigation" className="app-sidebar__navigation grid gap-1 p-3">
             {appNavigation.map(({ to, label, Icon }) => {
               const isCurrent = to === "/teams" ? pathname.startsWith("/teams") : isAppNavigationActive(pathname, to);
-              return <Link key={to} to={to} className={isCurrent ? "is-current" : ""} aria-current={isCurrent ? "page" : undefined}><Icon size={18} />{label}</Link>;
+              return <Link key={to} to={to} title={sidebarCollapsed ? label : undefined} aria-label={label} className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm ${isCurrent ? "bg-blue-50 font-semibold text-blue-800" : "font-medium text-slate-600 hover:bg-slate-50"} ${sidebarCollapsed ? "justify-center px-0" : ""}`} aria-current={isCurrent ? "page" : undefined}><Icon size={17} aria-hidden="true" />{!sidebarCollapsed && <span>{label}</span>}</Link>;
             })}
           </nav>
-          <p className="team-workspace__nav-heading">TEAM WORKSPACES</p>
-          <nav aria-label="Team workspaces" className="team-workspace__nav team-workspace__team-nav">
-            {teamsQuery.data?.map((team) => <Link key={team.id} to={`/teams/${team.id}`} className={team.id === teamId ? "is-current" : ""}><span className="team-workspace__avatar">{team.name.slice(0, 1).toUpperCase()}</span>{team.name}</Link>)}
+          {!sidebarCollapsed && <p className="team-workspace__nav-heading">TEAM WORKSPACES</p>}
+          <nav aria-label="Team workspaces" className="app-sidebar__navigation team-workspace__team-nav grid gap-1 px-3 pb-3">
+            {teamsQuery.data?.map((team) => <Link key={team.id} title={sidebarCollapsed ? team.name : undefined} aria-label={team.name} to={`/teams/${team.id}`} className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-50 ${team.id === teamId ? "bg-blue-50 font-semibold text-blue-800" : "font-medium"} ${sidebarCollapsed ? "justify-center px-0" : ""}`}><span className="team-workspace__avatar">{team.name.slice(0, 1).toUpperCase()}</span>{!sidebarCollapsed && team.name}</Link>)}
           </nav>
         </div>
-        {teamId && <div className="team-workspace__sidebar-action"><button type="button" onClick={() => { setDialog("team"); setError(""); }}><Plus size={16} />Create a team</button></div>}
+        {!sidebarCollapsed && <div className="team-workspace__sidebar-action"><button type="button" onClick={() => { setDialog("team"); setError(""); }}><Plus size={16} />Create a team</button></div>}
       </aside>
-      <header className="team-workspace__topbar"><Link to="/dashboard" className="team-workspace__back"><ArrowLeft size={16} />Back to personal workspace</Link><div>{user && <NotificationBell userId={user.uid} />}<ThemeControl /><span className="team-workspace__user">{user?.displayName || user?.email}</span></div></header>
+      <div className="flex min-w-0 flex-1 flex-col">
+      <header className="app-topbar team-workspace__topbar sticky top-0 z-20 border-b border-slate-200 bg-white"><div className="app-frame-inner flex min-h-16 w-full items-center justify-end gap-2 px-5 sm:px-8 lg:px-8"><div className="flex items-center gap-2">{user && <NotificationBell userId={user.uid} />}<ThemeControl />{user && <span className="grid size-9 place-items-center rounded-full bg-blue-50 text-sm font-semibold text-blue-800" title={user.displayName || user.email || "Account"}>{(user.displayName || user.email || "U").slice(0, 1).toUpperCase()}</span>}</div></div></header>
       <main className="team-workspace__main">
         {teamsQuery.isLoading ? <p className="team-workspace__notice">Loading your teams…</p> : teamsQuery.isError ? <Notice error={teamsQuery.error.message} /> : !teamsQuery.data?.length ? (
           <section className="team-workspace__welcome"><div className="team-workspace__icon"><UsersRound /></div><p className="team-workspace__eyebrow">A shared space for your team</p><h1>Build something together.</h1><p>Create a team for your development project, organize work into projects, and track shared tasks in one place. Your internship journal, attendance, and personal tasks stay private.</p><button type="button" className="team-workspace__primary" onClick={() => setDialog("team")}><Plus size={17} />Create your first team</button></section>
@@ -304,6 +316,7 @@ export function TeamWorkspacePage() {
         ) : null}
         {error && !dialog && <Notice error={error} />}{success && <p className="team-workspace__success" role="status"><Check size={15} />{success}</p>}
       </main>
+      </div>
       <MobileBottomNavigation />
       {dialog && <div className="team-workspace__modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setDialog(null); setEditingTask(null); } }}><section className="team-workspace__modal" role="dialog" aria-modal="true" aria-labelledby="team-dialog-title"><button type="button" className="team-workspace__modal-close" onClick={() => { setDialog(null); setEditingTask(null); }} aria-label="Close">×</button><p className="team-workspace__eyebrow">TEAM PROJECTS</p><h2 id="team-dialog-title">{dialog === "team" ? "Create a team" : dialog === "project" ? "Create a project" : dialog === "invite" ? "Invite a teammate" : editingTask ? "Edit task" : "Add a task"}</h2><p>{dialog === "team" ? "Start a shared workspace for your development team." : dialog === "project" ? "Projects are visible to every member of the team." : dialog === "invite" ? "We’ll send a private, expiring invitation to this email address." : "Add work the team can plan and track together."}</p><form onSubmit={(event) => void submit(event)}>
         {dialog === "team" && <label>Team name<input autoFocus name="name" required maxLength={80} placeholder="e.g. Atlas Development Team" /></label>}
