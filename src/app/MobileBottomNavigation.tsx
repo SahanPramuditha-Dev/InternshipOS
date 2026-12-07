@@ -12,6 +12,7 @@ const primaryNavigationPaths = ["/dashboard", "/internships", "/tasks", "/calend
 const moreLinks = [
   getAppNavigationItem("/journal"),
   getAppNavigationItem("/attendance"),
+  getAppNavigationItem("/teams"),
   getAppNavigationItem("/goals"),
   getAppNavigationItem("/skills"),
   { to: "/internships/history", label: "Internship history", Icon: Archive },

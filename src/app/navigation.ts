@@ -10,7 +10,8 @@ import {
   ListTodo,
   Settings,
   Target,
-  Trophy
+  Trophy,
+  UsersRound
 } from "lucide-react";
 
 export const appNavigation = [
@@ -18,6 +19,7 @@ export const appNavigation = [
   { to: "/dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { to: "/journal", label: "Daily journal", Icon: BookOpen },
   { to: "/tasks", label: "Tasks", Icon: ListTodo },
+  { to: "/teams", label: "Team projects", Icon: UsersRound },
   { to: "/goals", label: "Goals & Milestones", Icon: Target },
   { to: "/calendar", label: "Calendar", Icon: CalendarDays },
   { to: "/skills", label: "Skills & Learning", Icon: GraduationCap },

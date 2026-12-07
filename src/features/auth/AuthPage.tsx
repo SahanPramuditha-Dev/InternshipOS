@@ -657,12 +657,18 @@ export function AuthPage() {
       </main>
 
       <footer className="auth-footer relative mx-auto flex w-full max-w-[1120px] flex-col gap-3 border-t border-slate-200/80 px-5 py-5 text-xs text-slate-500 sm:px-8">
-        <span className="auth-footer__tagline">InternshipOS · Your internship. Your progress. Your future.</span>
-        <nav className="auth-footer__links" aria-label="Legal documents">
-          {Object.values(legalDocuments).map((document) => (
-            <Link className="hover:text-blue-700 hover:underline" key={document.id} to={`/legal/${document.id}`}>{document.title}</Link>
-          ))}
-        </nav>
+        <div className="auth-footer__brand">
+          <span className="auth-footer__tagline">InternshipOS</span>
+          <span className="auth-footer__motto">Your internship. Your progress. Your future.</span>
+        </div>
+        <div className="auth-footer__legal">
+          <span className="auth-footer__legal-label">Legal</span>
+          <nav className="auth-footer__links" aria-label="Legal documents">
+            {Object.values(legalDocuments).map((document) => (
+              <Link key={document.id} to={`/legal/${document.id}`}>{document.title}</Link>
+            ))}
+          </nav>
+        </div>
         <span className="auth-footer__copyright">© 2026 InternshipOS. All rights reserved.</span>
       </footer>
       {activeLegalDocument && (

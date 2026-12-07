@@ -17,6 +17,8 @@ const NotificationPreferencesPage = lazy(() => import("./features/notifications/
 const PrivacyDataPage = lazy(() => import("./features/legal/PrivacyDataPage").then((module) => ({ default: module.PrivacyDataPage })));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 const ReportsPage = lazy(() => import("./features/reports/ReportsPage").then((module) => ({ default: module.ReportsPage })));
+const TeamWorkspacePage = lazy(() => import("./features/teams/TeamWorkspacePage").then((module) => ({ default: module.TeamWorkspacePage })));
+const TeamInvitationAcceptancePage = lazy(() => import("./features/teams/TeamInvitationAcceptancePage").then((module) => ({ default: module.TeamInvitationAcceptancePage })));
 const DevelopmentRoute = lazy(() => import("./features/development/DevelopmentPage").then((module) => ({ default: module.DevelopmentRoute })));
 const CoreScreensPreview = import.meta.env.DEV
   ? lazy(() => import("./features/design-review/CoreScreensPreview").then((module) => ({ default: module.CoreScreensPreview })))
@@ -35,6 +37,10 @@ export function App() {
               <Route path="/onboarding" element={<OnboardingRoute />} />
               <Route path="/dashboard" element={<ProtectedRoute><ProductivityPage sectionOverride="dashboard" /></ProtectedRoute>} />
               <Route path="/internships" element={<ProtectedRoute><WorkspacePage /></ProtectedRoute>} />
+              <Route path="/teams/accept" element={<Suspense fallback={<SessionLoadingScreen />}><TeamInvitationAcceptancePage /></Suspense>} />
+              <Route path="/teams" element={<ProtectedRoute><TeamWorkspacePage /></ProtectedRoute>} />
+              <Route path="/teams/:teamId" element={<ProtectedRoute><TeamWorkspacePage /></ProtectedRoute>} />
+              <Route path="/teams/:teamId/projects/:projectId" element={<ProtectedRoute><TeamWorkspacePage /></ProtectedRoute>} />
               <Route path="/internships/history" element={<ProtectedRoute><WorkspacePage historyOnly /></ProtectedRoute>} />
               <Route path="/journal" element={<ProtectedRoute><ProductivityPage sectionOverride="journal" /></ProtectedRoute>} />
               <Route path="/tasks" element={<ProtectedRoute><ProductivityPage sectionOverride="tasks" /></ProtectedRoute>} />
@@ -83,7 +89,7 @@ function HomeRoute() {
     return <SessionLoadingScreen />;
   }
   if (status === "signedIn") {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={window.sessionStorage.getItem("internshipos:pending-team-invite") ? "/teams/accept" : "/dashboard"} replace />;
   }
   if (status === "needsOnboarding") return <Navigate to="/onboarding" replace />;
   const showDefaultSeasonalEffects = isPublicSnowSeason() && !seasonal.enabled;
@@ -105,7 +111,7 @@ function OnboardingRoute() {
       </Suspense>
     );
   }
-  if (status === "signedIn") return <Navigate to="/dashboard" replace />;
+  if (status === "signedIn") return <Navigate to={window.sessionStorage.getItem("internshipos:pending-team-invite") ? "/teams/accept" : "/dashboard"} replace />;
   return <Navigate to="/" replace />;
 }
 

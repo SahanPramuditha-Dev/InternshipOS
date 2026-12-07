@@ -28,6 +28,59 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(userId)/internships/$(internshipId));
     }
 
+    function isActiveTeamMember(teamId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.status == 'active'
+        && userIsNotBeingDeleted(request.auth.uid);
+    }
+
+    function hasTeamRole(teamId, allowedRoles) {
+      return isActiveTeamMember(teamId)
+        && get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role in allowedRoles;
+    }
+
+    function validTeamProject() {
+      return request.resource.data.keys().hasOnly(['name', 'description', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 2000
+        && request.resource.data.status in ['active', 'completed', 'archived']
+        && request.resource.data.createdBy is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    function validSharedTask(teamId) {
+      return request.resource.data.keys().hasOnly([
+          'title', 'description', 'status', 'priority', 'assigneeUid', 'dueDate',
+          'reporterUid', 'updatedBy', 'revision', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 5000
+        && request.resource.data.status in ['todo', 'inProgress', 'review', 'done']
+        && request.resource.data.priority in ['low', 'medium', 'high', 'urgent']
+        && (request.resource.data.assigneeUid == null
+          || (request.resource.data.assigneeUid is string
+            && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.resource.data.assigneeUid))
+            && get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.resource.data.assigneeUid)).data.status == 'active'))
+        && (request.resource.data.dueDate == null
+          || (request.resource.data.dueDate is string
+            && request.resource.data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && request.resource.data.reporterUid is string
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.revision is int
+        && request.resource.data.revision >= 1
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     function validDailyLog(businessDate) {
       return request.resource.data.keys().hasOnly([
           'businessDate', 'timezone', 'title', 'summary', 'body', 'priorities',
@@ -1473,6 +1526,24 @@ service cloud.firestore {
         && activePointerIsConsistent(userId);
       allow delete: if false;
 
+      match /teamMemberships/{teamId} {
+        allow read: if isAuthenticatedOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['teamId', 'teamName', 'role', 'joinedAt'])
+          && request.resource.data.teamId == teamId
+          && request.resource.data.teamName is string
+          && request.resource.data.teamName.size() > 0
+          && request.resource.data.teamName.size() <= 80
+          && request.resource.data.role == 'owner'
+          && request.resource.data.joinedAt == request.time
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == userId
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(userId)).data.role == 'owner'
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(userId)).data.status == 'active'
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(userId)).data.joinedAt == request.time
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(userId)).data.email == '';
+        allow update, delete: if false;
+      }
+
       match /legalAcceptances/{acceptanceId} {
         allow read: if isAuthenticatedOwner(userId);
         allow create: if isAuthenticatedOwner(userId)
@@ -2248,6 +2319,139 @@ service cloud.firestore {
             }
           }
         }
+      }
+    }
+
+    match /teams/{teamId} {
+      allow read: if isActiveTeamMember(teamId);
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && userIsNotBeingDeleted(request.auth.uid)
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'createdBy', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role == 'owner'
+        && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.status == 'active'
+        && getAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.joinedAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/teamMemberships/$(teamId)).data.role == 'owner';
+      allow update: if hasTeamRole(teamId, ['owner', 'admin'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status == resource.data.status;
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow read: if isActiveTeamMember(teamId);
+        allow create: if request.auth != null
+          && request.auth.uid == memberUid
+          && request.auth.token.email_verified == true
+          && request.resource.data.keys().hasOnly(['role', 'status', 'displayName', 'email', 'joinedAt', 'invitedBy'])
+          && request.resource.data.role == 'owner'
+          && request.resource.data.status == 'active'
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() <= 120
+          && request.resource.data.email == ''
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.invitedBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == memberUid
+          && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.status == 'active'
+          && getAfter(/databases/$(database)/documents/users/$(memberUid)/teamMemberships/$(teamId)).data.role == 'owner';
+        allow update, delete: if false;
+      }
+
+      match /projects/{projectId} {
+        allow read: if isActiveTeamMember(teamId);
+        allow create: if hasTeamRole(teamId, ['owner', 'admin'])
+          && validTeamProject()
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.status == 'active'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if hasTeamRole(teamId, ['owner', 'admin'])
+          && validTeamProject()
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+
+        match /tasks/{taskId} {
+          allow read: if isActiveTeamMember(teamId);
+          allow create: if hasTeamRole(teamId, ['owner', 'admin', 'member'])
+            && validSharedTask(teamId)
+            && get(/databases/$(database)/documents/teams/$(teamId)/projects/$(projectId)).data.status == 'active'
+            && request.resource.data.reporterUid == request.auth.uid
+            && request.resource.data.revision == 1
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if hasTeamRole(teamId, ['owner', 'admin', 'member'])
+            && validSharedTask(teamId)
+            && get(/databases/$(database)/documents/teams/$(teamId)/projects/$(projectId)).data.status == 'active'
+            && request.resource.data.reporterUid == resource.data.reporterUid
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.revision == resource.data.revision + 1
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if hasTeamRole(teamId, ['owner', 'admin']);
+
+          match /comments/{commentId} {
+            allow read: if isActiveTeamMember(teamId);
+            allow create: if hasTeamRole(teamId, ['owner', 'admin', 'member'])
+              && request.resource.data.keys().hasOnly(['actorUid', 'displayName', 'text', 'createdAt'])
+              && request.resource.data.actorUid == request.auth.uid
+              && request.resource.data.displayName is string
+              && request.resource.data.displayName.size() <= 120
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 5000
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
+
+          match /activity/{activityId} {
+            allow read: if isActiveTeamMember(teamId);
+            allow create, update, delete: if false;
+          }
+
+          match /workLogs/{workLogId} {
+            allow read: if isActiveTeamMember(teamId);
+            allow create: if hasTeamRole(teamId, ['owner', 'admin', 'member'])
+              && get(/databases/$(database)/documents/teams/$(teamId)/projects/$(projectId)).data.status == 'active'
+              && exists(/databases/$(database)/documents/teams/$(teamId)/projects/$(projectId)/tasks/$(taskId))
+              && request.resource.data.keys().hasOnly(['authorUid', 'workDate', 'durationMinutes', 'summary', 'createdAt'])
+              && request.resource.data.authorUid == request.auth.uid
+              && request.resource.data.workDate is string
+              && validDateOnly(request.resource.data.workDate)
+              && (request.resource.data.durationMinutes == null
+                || (request.resource.data.durationMinutes is int
+                  && request.resource.data.durationMinutes >= 1
+                  && request.resource.data.durationMinutes <= 1440))
+              && request.resource.data.summary is string
+              && request.resource.data.summary.size() > 0
+              && request.resource.data.summary.size() <= 2000
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
+        }
+      }
+
+      match /invitations/{invitationId} {
+        allow read: if hasTeamRole(teamId, ['owner', 'admin']);
+        allow create, update, delete: if false;
+      }
+
+      match /{document=**} {
+        allow read, write: if false;
       }
     }
   }

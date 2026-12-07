@@ -186,6 +186,8 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [dashboardPeriod, setDashboardPeriod] = useState<DashboardPeriod>("thisWeek");
   const [customRange, setCustomRange] = useState({ start: "", end: "" });
+  const [customRangeDraft, setCustomRangeDraft] = useState({ start: "", end: "" });
+  const [customRangeOpen, setCustomRangeOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -1464,22 +1466,24 @@ export function ProductivityPage({ sectionOverride }: { sectionOverride: Section
                     today={today}
                     period={dashboardPeriod}
                     customRange={customRange}
+                    customRangeDraft={customRangeDraft}
+                    customRangeOpen={customRangeOpen}
                     onPeriodChange={(period) => {
-                      if (period === "custom" && (!customRange.start || !customRange.end)) {
-                        setCustomRange(dashboardRange);
+                      if (period === "custom") {
+                        setCustomRangeDraft(customRange.start && customRange.end ? customRange : dashboardRange);
+                        setCustomRangeOpen((open) => !open);
+                        return;
                       }
+                      setCustomRangeOpen(false);
                       setDashboardPeriod(period);
                     }}
-                    onCustomRangeChange={(range) => {
-                      const end = range.start
-                        ? !range.end || range.end < range.start
-                          ? range.start
-                          : range.end > shiftDate(range.start, 30)
-                            ? shiftDate(range.start, 30)
-                            : range.end
-                        : range.end;
-                      setCustomRange({ ...range, end });
+                    onCustomRangeDraftChange={(range) => setCustomRangeDraft(range)}
+                    onCustomRangeApply={() => {
+                      setCustomRange(customRangeDraft);
+                      setDashboardPeriod("custom");
+                      setCustomRangeOpen(false);
                     }}
+                    onCustomRangeCancel={() => setCustomRangeOpen(false)}
                     internship={internship}
                     scheduleSnapshots={scheduleSnapshotsQuery.data ?? []}
                     scheduleExceptions={dashboardQuery.data.scheduleExceptions}
@@ -1907,8 +1911,12 @@ function DashboardContent({
   today,
   period,
   customRange,
+  customRangeDraft,
+  customRangeOpen,
   onPeriodChange,
-  onCustomRangeChange,
+  onCustomRangeDraftChange,
+  onCustomRangeApply,
+  onCustomRangeCancel,
   internship,
   scheduleSnapshots,
   scheduleExceptions,
@@ -1951,8 +1959,12 @@ function DashboardContent({
   today: string;
   period: DashboardPeriod;
   customRange: { start: string; end: string };
+  customRangeDraft: { start: string; end: string };
+  customRangeOpen: boolean;
   onPeriodChange: (period: DashboardPeriod) => void;
-  onCustomRangeChange: (range: { start: string; end: string }) => void;
+  onCustomRangeDraftChange: (range: { start: string; end: string }) => void;
+  onCustomRangeApply: () => void;
+  onCustomRangeCancel: () => void;
   internship: Internship;
   scheduleSnapshots: ScheduleSnapshot[];
   scheduleExceptions: ScheduleException[];
@@ -1995,9 +2007,32 @@ function DashboardContent({
   const [hoursChartMode, setHoursChartMode] = useState<"daily" | "cumulative">("daily");
   const [selectedCategory, setSelectedCategory] = useState<ActivityCategory | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const customRangePopoverRef = useRef<HTMLDivElement>(null);
+  const customRangeTriggerRef = useRef<HTMLButtonElement>(null);
   const quickEntryDialogRef = useRef<HTMLElement | null>(null);
   const { preference, setPreference } = useTheme();
   useModalFocus(quickEntryDialogRef, quickEntryOpen, () => onQuickEntryOpenChange(false));
+
+  useEffect(() => {
+    if (!customRangeOpen) return;
+    customRangePopoverRef.current?.querySelector<HTMLInputElement>("input[type=date]")?.focus();
+    const closeOnOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !customRangePopoverRef.current?.contains(event.target)
+        && !customRangeTriggerRef.current?.contains(event.target)) onCustomRangeCancel();
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onCustomRangeCancel();
+      customRangeTriggerRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [customRangeOpen]);
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -2019,6 +2054,10 @@ function DashboardContent({
   }, [onQuickEntryOpenChange, preference, quickEntryOpen, setPreference]);
 
   const range = getDashboardDateRange(today, period, customRange);
+  const customRangeValid = Boolean(customRangeDraft.start && customRangeDraft.end)
+    && customRangeDraft.start <= customRangeDraft.end
+    && customRangeDraft.end <= today
+    && daysBetween(customRangeDraft.start, customRangeDraft.end) <= 30;
   const startDate = range.start;
   const periodActivities = activities.filter((activity) => activity.workDate >= startDate && activity.workDate <= endDate);
   useEffect(() => setSelectedCategory(null), [startDate, endDate]);
@@ -2251,15 +2290,48 @@ function DashboardContent({
           {dashboardPeriodOptions.map(({ value, label }) => (
             <button
               key={value}
+              ref={value === "custom" ? customRangeTriggerRef : undefined}
               type="button"
               className="dashboard-period-picker__option"
-              aria-pressed={period === value}
+              aria-pressed={period === value || (value === "custom" && customRangeOpen)}
+              aria-expanded={value === "custom" ? customRangeOpen : undefined}
+              aria-controls={value === "custom" ? "dashboard-custom-range-popover" : undefined}
               onClick={() => onPeriodChange(value)}
             >
               {label}
             </button>
           ))}
         </div>
+        {customRangeOpen && (
+          <div id="dashboard-custom-range-popover" className="dashboard-custom-range-popover" ref={customRangePopoverRef} aria-label="Choose a custom date range">
+            <div className="dashboard-custom-range-popover__heading">
+              <div><strong>Choose date range</strong><span>Up to 31 days</span></div>
+              <button type="button" aria-label="Close date range picker" onClick={onCustomRangeCancel}>×</button>
+            </div>
+            <div className="dashboard-custom-range-popover__fields">
+              <label>From
+                <input type="date" max={today} value={customRangeDraft.start} onChange={(event) => {
+                  const start = event.target.value;
+                  let end = customRangeDraft.end;
+                  if (end && end < start) end = start;
+                  if (start && end && end > shiftDate(start, 30)) end = shiftDate(start, 30);
+                  onCustomRangeDraftChange({ start, end });
+                }} />
+              </label>
+              <label>To
+                <input type="date" min={customRangeDraft.start || undefined} max={customRangeDraft.start ? [today, shiftDate(customRangeDraft.start, 30)].sort()[0] : today} value={customRangeDraft.end} onChange={(event) => onCustomRangeDraftChange({ ...customRangeDraft, end: event.target.value })} />
+              </label>
+            </div>
+            <p className="dashboard-custom-range-popover__hint">Choose a start and end date. The range can’t exceed 31 days.</p>
+            {!customRangeValid && customRangeDraft.start && customRangeDraft.end && (
+              <p className="dashboard-custom-range-popover__error" role="alert">Choose an end date on or after the start date, within the last 31 days.</p>
+            )}
+            <div className="dashboard-custom-range-popover__actions">
+              <button type="button" onClick={onCustomRangeCancel}>Cancel</button>
+              <button type="button" disabled={!customRangeValid} onClick={onCustomRangeApply}>Apply range</button>
+            </div>
+          </div>
+        )}
       </section>
 
       <nav className="dashboard-section-nav" aria-label="Jump to dashboard section">
@@ -2269,18 +2341,6 @@ function DashboardContent({
         <a href="#dashboard-recent">Activity and deadlines</a>
         <a href="#dashboard-reflection">Weekly reflection</a>
       </nav>
-
-      {period === "custom" && (
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs font-medium text-slate-600">From
-            <input className="min-h-9 rounded-lg border border-slate-200 bg-white px-3" type="date" max={customRange.end || today} value={customRange.start} onChange={(event) => onCustomRangeChange({ ...customRange, start: event.target.value })} />
-          </label>
-          <label className="grid gap-1 text-xs font-medium text-slate-600">To
-            <input className="min-h-9 rounded-lg border border-slate-200 bg-white px-3" type="date" min={customRange.start || undefined} max={customRange.start && shiftDate(customRange.start, 30) < today ? shiftDate(customRange.start, 30) : today} value={customRange.end} onChange={(event) => onCustomRangeChange({ ...customRange, end: event.target.value })} />
-          </label>
-          <span className="text-xs text-slate-500">Up to 31 days per query</span>
-        </div>
-      )}
 
       <section className="dashboard-progress-story" aria-label="Progress story">
         <span className="dashboard-progress-story__icon" aria-hidden="true"><Sparkles size={19} /></span>
@@ -2382,7 +2442,7 @@ function DashboardContent({
               : <div className="dashboard-graph-empty"><span aria-hidden="true"><TrendingUp size={18} /></span><div><strong>No scheduled hours in this range.</strong><p>Choose another date range to see your cumulative progress.</p></div><button type="button" onClick={() => onPeriodChange("thisMonth")}>View this month <ArrowRight size={13} aria-hidden="true" /></button></div>}
         </article>
 
-        <article className="dashboard-panel">
+        <article className={`dashboard-panel ${completedTasksInPeriod.length === 0 ? "dashboard-panel--empty-trend" : ""}`}>
           <div className="dashboard-panel-heading">
             <div><p>TASKS</p><h2>Completion trend</h2></div>
             <Link to="/tasks">All tasks</Link>
