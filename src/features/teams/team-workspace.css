@@ -4,7 +4,7 @@
 .team-workspace__brand a { display: flex; align-items: center; gap: .65rem; color: var(--text-primary); font-weight: 700; text-decoration: none; }
 .team-workspace__brand img { width: 2rem; height: 2rem; border-radius: .6rem; }
 .team-workspace__brand p { margin: 1.2rem 0 0; color: var(--text-muted); font-size: .62rem; font-weight: 750; letter-spacing: .12em; }
-.team-workspace__sidebar-navigation { min-height: 0; flex: 1; overflow-y: auto; padding: .45rem .2rem; }
+.team-workspace__sidebar-navigation { min-height: 0; flex: 1; overflow-y: auto; padding: 0; }
 .team-workspace__nav { display: grid; align-content: start; gap: .2rem; overflow: visible; padding: .2rem .5rem; }
 .team-workspace__nav-heading { margin: .7rem 1rem .2rem; color: var(--text-muted); font-size: .62rem; font-weight: 750; letter-spacing: .12em; }
 .team-workspace__team-heading { display: flex; min-height: 2rem; align-items: center; justify-content: space-between; gap: .35rem; padding: 0 .7rem 0 1rem; }
